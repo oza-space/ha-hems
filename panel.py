@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -71,13 +72,15 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_simulate_day)
 
     if not domain_data.get("panel_registered"):
+        panel_file = Path(__file__).parent / "www" / "panel.js"
+        panel_asset_hash = sha256(panel_file.read_bytes()).hexdigest()[:12]
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=PANEL_URL_PATH,
             webcomponent_name=PANEL_WEB_COMPONENT,
             sidebar_title="Sol Assistant 2",
             sidebar_icon="mdi:solar-power",
-            module_url=f"{PANEL_STATIC_URL}/panel.js",
+            module_url=f"{PANEL_STATIC_URL}/panel.js?v={panel_asset_hash}",
             config_panel_domain=DOMAIN,
             require_admin=True,
         )

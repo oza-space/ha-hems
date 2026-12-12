@@ -2,7 +2,10 @@
 
 DOMAIN = "sol_assistant_2"
 
-DEFAULT_SCAN_INTERVAL = 10
+# Updates follow source sensor changes; a short delay groups simultaneous ones.
+UPDATE_COOLDOWN_SECONDS = 10
+# Recalculate when sensors are quiet, so overrides and timers still expire.
+FALLBACK_UPDATE_SECONDS = 30
 
 STATUS_UPDATE_EVENT = f"{DOMAIN}_status_updated"
 PANEL_URL_PATH = DOMAIN

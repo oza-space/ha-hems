@@ -8,16 +8,5 @@
     "error": {
       "unknown": "Unexpected error"
     }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "data": {
-          "scan_interval": "Scan Interval (seconds)"
-        },
-        "description": "Amend your options.",
-        "title": "Example Integration Options"
-      }
-    }
   }
 }
