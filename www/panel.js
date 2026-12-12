@@ -1586,12 +1586,6 @@ class SolAssistant2Panel extends HTMLElement {
       fields.append(label);
     };
 
-    addInput(
-      "scan_interval_seconds",
-      "Update interval (seconds)",
-      settings.scan_interval_seconds,
-      { min: 1, max: 86400, step: 1 },
-    );
     addInput("power_scale", "Power sensor scale to kW", settings.power_scale, { min: 0 });
     addInput(
       "state_of_charge_scale",
@@ -1666,7 +1660,6 @@ class SolAssistant2Panel extends HTMLElement {
     }
 
     const readForm = () => ({
-      scan_interval_seconds: form.elements.namedItem("scan_interval_seconds").value,
       power_scale: form.elements.namedItem("power_scale").value,
       state_of_charge_scale: form.elements.namedItem("state_of_charge_scale").value,
       override_duration_hours: form.elements.namedItem("override_duration_hours").value,
@@ -1703,7 +1696,6 @@ class SolAssistant2Panel extends HTMLElement {
       const raw = readForm();
       const updated = {
         ...raw,
-        scan_interval_seconds: Number(raw.scan_interval_seconds),
         power_scale: Number(raw.power_scale),
         state_of_charge_scale: Number(raw.state_of_charge_scale),
         override_duration_hours: Number(raw.override_duration_hours),

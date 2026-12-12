@@ -39,7 +39,7 @@ sidebar. The panel is available to administrators and provides:
 - **Inputs and allocation settings**: select each power and battery source
   entity with a Home Assistant entity picker, optionally override the location,
   set the panel tilt (default 32 degrees from horizontal), adjust the
-  power and state-of-charge unit scales and update interval, and configure every allocation
+  power and state-of-charge unit scales, and configure every allocation
   threshold, hysteresis point, smoothing weight, fit tolerance, and debit
   rounding precision. Choose the weighted debit (default) or PID controller
   strategy; PID gains, trend prediction horizon, and maximum upward and
@@ -89,7 +89,7 @@ group name.
 
 Settings are stored alongside profiles in the integration config entry options.
 Existing entries without saved settings use the existing power and battery
-sensor IDs, 0.001 power scale, 60-second polling interval, 0.5-hour manual
+sensor IDs, 0.001 power scale, 0.5-hour manual
 override duration, and allocation defaults from the standalone library.
 
 The panel does not directly control Home Assistant entities. Existing

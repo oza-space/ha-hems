@@ -5,13 +5,19 @@ import logging
 
 from homeassistant.util import dt as dt_util
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordinator
 
 from .engine import AlgorithmConfig
 
 from .api import API, SensorData, SolInputData
-from .const import STATUS_UPDATE_EVENT
+from .const import (
+    FALLBACK_UPDATE_SECONDS,
+    STATUS_UPDATE_EVENT,
+    UPDATE_COOLDOWN_SECONDS,
+)
 from .device_config import get_device_overrides, get_device_profiles
 from .settings import get_settings, resolve_coordinates
 
@@ -31,7 +37,13 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             _LOGGER,
             config_entry=config_entry,
             name="Solar excess update coordinator",
-            update_interval=timedelta(seconds=settings["scan_interval_seconds"]),
+            update_interval=timedelta(seconds=FALLBACK_UPDATE_SECONDS),
+            request_refresh_debouncer=Debouncer(
+                hass,
+                _LOGGER,
+                cooldown=UPDATE_COOLDOWN_SECONDS,
+                immediate=False,
+            ),
             always_update=True,
         )
 
@@ -63,6 +75,21 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             profiles,
             get_device_overrides(options, profiles),
             AlgorithmConfig(**self.settings["algorithm"]),
+        )
+
+    @callback
+    def async_track_sources(self) -> None:
+        """Recalculate whenever a source sensor changes."""
+
+        async def _source_changed(event: Event) -> None:
+            await self.async_request_refresh()
+
+        self.config_entry.async_on_unload(
+            async_track_state_change_event(
+                self.hass,
+                list(self.settings["sensor_entities"].values()),
+                _source_changed,
+            )
         )
 
     def getSensorValue(self, sensorId, scale):

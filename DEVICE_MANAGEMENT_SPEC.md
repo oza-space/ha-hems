@@ -32,7 +32,7 @@ options flow available as a fallback if practical, but do not require users to
 navigate there for routine configuration.
 
 The dashboard settings view must allow configuring the sensor source entities,
-power and state-of-charge conversion scales, coordinator update interval,
+power and state-of-charge conversion scales,
 default manual-override duration, and all `AlgorithmConfig` parameters. Defaults must preserve the
 current runtime behavior, and changes must be validated and applied by reloading
 the config entry.
@@ -156,7 +156,7 @@ is not required because the current algorithm and automations do not use one.
 12. Timed group overrides support forced enable/disable, replace previous
     overrides for the group, and return expired groups to automatic management.
 13. All allocator thresholds and parameters, sensor source entities, power and
-    state-of-charge scaling, polling interval, and default override duration
+    state-of-charge scaling, and default override duration
     are configurable from the dashboard, with current values retained as defaults.
 
 ## Out of scope

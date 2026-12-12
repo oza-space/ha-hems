@@ -13,7 +13,6 @@ from zoneinfo import TZPATH
 
 from .engine import AlgorithmConfig
 
-from .const import DEFAULT_SCAN_INTERVAL
 
 
 DEFAULT_SENSOR_ENTITIES = {
@@ -32,7 +31,6 @@ LEGACY_ALGORITHM_KEYS = {
 }
 
 DEFAULT_SETTINGS = {
-    "scan_interval_seconds": DEFAULT_SCAN_INTERVAL,
     "power_scale": 0.001,
     "state_of_charge_scale": 1.0,
     "override_duration_hours": 0.5,
@@ -61,10 +59,7 @@ def get_settings(options: Mapping[str, Any]) -> dict[str, Any]:
     """Load saved settings, filling newly introduced fields with defaults."""
     value = options.get("settings")
     if value is None:
-        defaults = default_settings()
-        if "scan_interval" in options:
-            defaults["scan_interval_seconds"] = options["scan_interval"]
-        return validate_settings(defaults)
+        return validate_settings(default_settings())
     return validate_settings(value, partial=True)
 
 
@@ -254,24 +249,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         else:
             normalized_algorithm[key] = normalized_number
 
-    scan_interval = value.get(
-        "scan_interval_seconds", defaults["scan_interval_seconds"]
-    )
-    if isinstance(scan_interval, bool) or not isinstance(
-        scan_interval, (int, float)
-    ):
-        raise SettingsConfigurationError(
-            "Scan interval must be a whole number from 1 to 86400 seconds."
-        )
-    normalized_interval = _finite_number(scan_interval, "Scan interval")
-    if (
-        not normalized_interval.is_integer()
-        or not 1 <= normalized_interval <= 86400
-    ):
-        raise SettingsConfigurationError(
-            "Scan interval must be a whole number from 1 to 86400 seconds."
-        )
-
     power_scale = _finite_number(
         value.get("power_scale", defaults["power_scale"]), "Power scale"
     )
@@ -324,7 +301,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         raise SettingsConfigurationError(str(err)) from err
 
     return {
-        "scan_interval_seconds": int(normalized_interval),
         "power_scale": power_scale,
         "state_of_charge_scale": state_of_charge_scale,
         "override_duration_hours": override_duration,

@@ -46,6 +46,7 @@ async def async_setup_entry(
     coordinator = SolAssistant2Coordinator(hass, configEntry)
 
     await coordinator.async_config_entry_first_refresh()
+    coordinator.async_track_sources()
 
     configEntry.runtime_data = SolAssistant2RuntimeData(coordinator)
     configEntry.async_on_unload(
