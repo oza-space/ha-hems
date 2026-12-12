@@ -1,0 +1,361 @@
+"""Persisted integration settings and validation."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, fields
+from datetime import datetime, tzinfo
+import math
+from collections.abc import Mapping
+from pathlib import Path
+import re
+from typing import Any
+from zoneinfo import TZPATH
+
+from .engine import AlgorithmConfig
+
+from .const import DEFAULT_SCAN_INTERVAL
+
+
+DEFAULT_SENSOR_ENTITIES = {
+    "load_consumption_power": "sensor.tpj2bm207x_load_consumption_power",
+    "import_from_grid_power": "sensor.tpj2bm207x_import_from_grid_power",
+    "export_to_grid_power": "sensor.tpj2bm207x_export_to_grid_power",
+    "battery_charging_power": "sensor.tpj2bm207x_battery_charging_power",
+    "battery_discharging_power": "sensor.tpj2bm207x_battery_discharging_power",
+    "state_of_charge": "sensor.tpj2bm207x_state_of_charge",
+}
+
+LEGACY_SENSOR_ENTITY_KEYS = {"sun"}
+LEGACY_ALGORITHM_KEYS = {
+    "solar_window_start_hours",
+    "solar_window_end_hours",
+}
+
+DEFAULT_SETTINGS = {
+    "scan_interval_seconds": DEFAULT_SCAN_INTERVAL,
+    "power_scale": 0.001,
+    "state_of_charge_scale": 1.0,
+    "override_duration_hours": 0.5,
+    "latitude": None,
+    "longitude": None,
+    "panel_tilt_degrees": 32.0,
+    "sensor_entities": DEFAULT_SENSOR_ENTITIES,
+    "algorithm": asdict(AlgorithmConfig()),
+}
+
+
+class SettingsConfigurationError(ValueError):
+    """Raised when persisted or dashboard settings are invalid."""
+
+
+def default_settings() -> dict[str, Any]:
+    """Return a fresh copy of the active default settings."""
+    return {
+        **DEFAULT_SETTINGS,
+        "sensor_entities": DEFAULT_SENSOR_ENTITIES.copy(),
+        "algorithm": asdict(AlgorithmConfig()),
+    }
+
+
+def get_settings(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Load saved settings, filling newly introduced fields with defaults."""
+    value = options.get("settings")
+    if value is None:
+        defaults = default_settings()
+        if "scan_interval" in options:
+            defaults["scan_interval_seconds"] = options["scan_interval"]
+        return validate_settings(defaults)
+    return validate_settings(value, partial=True)
+
+
+def options_with_settings(
+    options: Mapping[str, Any], value: object
+) -> dict[str, Any]:
+    """Replace settings while preserving unrelated config-entry options."""
+    if not isinstance(value, Mapping):
+        return {**options, "settings": validate_settings(value)}
+
+    current_settings = get_settings(options)
+    merged_settings = current_settings.copy()
+    for key, setting in value.items():
+        if key in ("sensor_entities", "algorithm") and isinstance(
+            setting, Mapping
+        ):
+            legacy_keys = (
+                LEGACY_SENSOR_ENTITY_KEYS
+                if key == "sensor_entities"
+                else LEGACY_ALGORITHM_KEYS
+            )
+            merged_settings[key] = {
+                **current_settings[key],
+                **{
+                    setting_key: setting_value
+                    for setting_key, setting_value in setting.items()
+                    if setting_key not in legacy_keys
+                },
+            }
+        else:
+            merged_settings[key] = setting
+    return {**options, "settings": validate_settings(merged_settings)}
+
+
+def resolve_coordinates(
+    settings: Mapping[str, Any],
+    home_latitude: float | None,
+    home_longitude: float | None,
+    time_zone: tzinfo,
+    time_zone_id: str,
+) -> tuple[float, float]:
+    """Resolve explicit coordinates, HA location, or a coarse timezone estimate."""
+    latitude = settings["latitude"]
+    longitude = settings["longitude"]
+    if latitude is not None and longitude is not None:
+        return latitude, longitude
+
+    if (
+        home_latitude is not None
+        and home_longitude is not None
+        and -90 <= home_latitude <= 90
+        and -180 <= home_longitude <= 180
+        and (home_latitude != 0 or home_longitude != 0)
+    ):
+        return home_latitude, home_longitude
+
+    if coordinates := _timezone_representative_coordinates(time_zone_id):
+        return coordinates
+
+    offsets = [
+        datetime(datetime.now().year, month, 15, tzinfo=time_zone).utcoffset()
+        for month in (1, 7)
+    ]
+    standard_offset = min(
+        (offset for offset in offsets if offset is not None),
+        key=lambda offset: offset.total_seconds(),
+        default=None,
+    )
+    if standard_offset is None:
+        raise SettingsConfigurationError("Cannot estimate coordinates from timezone.")
+    longitude = standard_offset.total_seconds() / 240
+    return 0.0, (longitude + 180) % 360 - 180
+
+
+def _timezone_representative_coordinates(
+    time_zone_id: str,
+) -> tuple[float, float] | None:
+    for zoneinfo_path in TZPATH:
+        for table_name in ("zone.tab", "zone1970.tab"):
+            table_path = Path(zoneinfo_path) / table_name
+            if not table_path.is_file():
+                continue
+            for line in table_path.read_text(encoding="utf-8").splitlines():
+                if not line or line.startswith("#"):
+                    continue
+                fields = line.split("\t")
+                if len(fields) >= 3 and time_zone_id in fields[2].split():
+                    return _parse_timezone_coordinates(fields[1])
+    return None
+
+
+def _parse_timezone_coordinates(value: str) -> tuple[float, float] | None:
+    longitude_start = max(value.find("+", 1), value.find("-", 1))
+    if longitude_start < 0:
+        return None
+    latitude = _parse_coordinate_part(value[:longitude_start], 2, 90)
+    longitude = _parse_coordinate_part(value[longitude_start:], 3, 180)
+    if latitude is None or longitude is None:
+        return None
+    return latitude, longitude
+
+
+def _parse_coordinate_part(
+    value: str, degree_digits: int, maximum: int
+) -> float | None:
+    match = re.fullmatch(r"([+-])(\d+)", value)
+    if match is None:
+        return None
+    digits = match.group(2)
+    if len(digits) not in (degree_digits + 2, degree_digits + 4):
+        return None
+    degrees = int(digits[:degree_digits])
+    minutes = int(digits[degree_digits : degree_digits + 2])
+    seconds = (
+        int(digits[degree_digits + 2 :])
+        if len(digits) == degree_digits + 4
+        else 0
+    )
+    if (
+        degrees > maximum
+        or minutes >= 60
+        or seconds >= 60
+        or (degrees == maximum and (minutes or seconds))
+    ):
+        return None
+    coordinate = degrees + minutes / 60 + seconds / 3600
+    return coordinate if match.group(1) == "+" else -coordinate
+
+
+def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]:
+    """Validate and normalize dashboard settings."""
+    if not isinstance(value, Mapping):
+        raise SettingsConfigurationError("Settings must be an object.")
+
+    defaults = default_settings()
+    sensor_entities = value.get("sensor_entities", defaults["sensor_entities"])
+    algorithm = value.get("algorithm", defaults["algorithm"])
+    if not isinstance(sensor_entities, Mapping):
+        raise SettingsConfigurationError("Sensor entities must be an object.")
+    if not isinstance(algorithm, Mapping):
+        raise SettingsConfigurationError("Algorithm settings must be an object.")
+
+    missing_sensor_fields = set(DEFAULT_SENSOR_ENTITIES) - set(sensor_entities)
+    missing_algorithm_fields = {
+        item.name for item in fields(AlgorithmConfig)
+    } - set(algorithm)
+    if not partial and (missing_sensor_fields or missing_algorithm_fields):
+        raise SettingsConfigurationError("Settings are missing required fields.")
+
+    normalized_entities = defaults["sensor_entities"].copy()
+    for key, entity_id in sensor_entities.items():
+        if key not in normalized_entities:
+            if partial:
+                continue
+            raise SettingsConfigurationError(f"Unknown sensor entity setting: {key}.")
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise SettingsConfigurationError(
+                f"Sensor entity {key} must be a non-empty entity ID."
+            )
+        normalized_entities[key] = entity_id.strip()
+
+    normalized_algorithm = defaults["algorithm"].copy()
+    valid_algorithm_keys = set(normalized_algorithm)
+    optional_algorithm_keys = {"solar_peak_power_kw", "battery_capacity_kwh"}
+    for key, number in algorithm.items():
+        if key not in valid_algorithm_keys:
+            if partial:
+                continue
+            raise SettingsConfigurationError(f"Unknown algorithm setting: {key}.")
+        if key == "debit_strategy":
+            if number not in ("weighted", "pid"):
+                raise SettingsConfigurationError(
+                    "Debit strategy must be 'weighted' or 'pid'."
+                )
+            normalized_algorithm[key] = number
+            continue
+        if number is None and key in optional_algorithm_keys:
+            normalized_algorithm[key] = None
+            continue
+        normalized_number = _finite_number(number, f"Algorithm setting {key}")
+        if key == "debit_precision_digits":
+            if not normalized_number.is_integer():
+                raise SettingsConfigurationError(
+                    "Debit precision must be a whole number from 0 to 12."
+                )
+            normalized_algorithm[key] = int(normalized_number)
+        else:
+            normalized_algorithm[key] = normalized_number
+
+    scan_interval = value.get(
+        "scan_interval_seconds", defaults["scan_interval_seconds"]
+    )
+    if isinstance(scan_interval, bool) or not isinstance(
+        scan_interval, (int, float)
+    ):
+        raise SettingsConfigurationError(
+            "Scan interval must be a whole number from 1 to 86400 seconds."
+        )
+    normalized_interval = _finite_number(scan_interval, "Scan interval")
+    if (
+        not normalized_interval.is_integer()
+        or not 1 <= normalized_interval <= 86400
+    ):
+        raise SettingsConfigurationError(
+            "Scan interval must be a whole number from 1 to 86400 seconds."
+        )
+
+    power_scale = _finite_number(
+        value.get("power_scale", defaults["power_scale"]), "Power scale"
+    )
+    if power_scale <= 0:
+        raise SettingsConfigurationError("Power scale must be greater than zero.")
+
+    state_of_charge_scale = _finite_number(
+        value.get(
+            "state_of_charge_scale", defaults["state_of_charge_scale"]
+        ),
+        "State-of-charge scale",
+    )
+    if state_of_charge_scale <= 0:
+        raise SettingsConfigurationError(
+            "State-of-charge scale must be greater than zero."
+        )
+
+    override_duration = _finite_number(
+        value.get(
+            "override_duration_hours", defaults["override_duration_hours"]
+        ),
+        "Override duration",
+    )
+    if override_duration <= 0:
+        raise SettingsConfigurationError(
+            "Override duration must be greater than zero."
+        )
+
+    panel_tilt = _finite_number(
+        value.get("panel_tilt_degrees", defaults["panel_tilt_degrees"]),
+        "Panel tilt",
+    )
+    if not 0 <= panel_tilt <= 90:
+        raise SettingsConfigurationError("Panel tilt must be between 0 and 90 degrees.")
+
+    latitude = _optional_coordinate(
+        value.get("latitude", defaults["latitude"]), "Latitude", -90, 90
+    )
+    longitude = _optional_coordinate(
+        value.get("longitude", defaults["longitude"]), "Longitude", -180, 180
+    )
+    if (latitude is None) != (longitude is None):
+        raise SettingsConfigurationError(
+            "Latitude and longitude must both be set or both be blank."
+        )
+
+    try:
+        AlgorithmConfig(**normalized_algorithm)
+    except (TypeError, ValueError) as err:
+        raise SettingsConfigurationError(str(err)) from err
+
+    return {
+        "scan_interval_seconds": int(normalized_interval),
+        "power_scale": power_scale,
+        "state_of_charge_scale": state_of_charge_scale,
+        "override_duration_hours": override_duration,
+        "latitude": latitude,
+        "longitude": longitude,
+        "panel_tilt_degrees": panel_tilt,
+        "sensor_entities": normalized_entities,
+        "algorithm": normalized_algorithm,
+    }
+
+
+def _optional_coordinate(
+    value: object, label: str, minimum: float, maximum: float
+) -> float | None:
+    if value is None or value == "":
+        return None
+    coordinate = _finite_number(value, label)
+    if not minimum <= coordinate <= maximum:
+        raise SettingsConfigurationError(
+            f"{label} must be between {minimum} and {maximum}."
+        )
+    return coordinate
+
+
+def _finite_number(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SettingsConfigurationError(f"{label} must be a number.")
+    try:
+        normalized = float(value)
+    except OverflowError as err:
+        raise SettingsConfigurationError(f"{label} must be finite.") from err
+    if not math.isfinite(normalized):
+        raise SettingsConfigurationError(f"{label} must be finite.")
+    return normalized

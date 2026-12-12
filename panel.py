@@ -1,0 +1,450 @@
+"""Dashboard panel registration and authenticated panel commands."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import probatio
+import voluptuous as vol
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    DOMAIN,
+    PANEL_STATIC_URL,
+    PANEL_URL_PATH,
+    PANEL_WEB_COMPONENT,
+)
+from .coordinator import SolAssistant2Coordinator
+from .device_config import (
+    DeviceConfigurationError,
+    get_device_overrides,
+    get_device_profiles,
+    options_with_device_override,
+    options_with_device_profiles,
+)
+from .simulation import (
+    WEATHER_PROFILES,
+    parse_simulation_datetime,
+    simulate_day,
+    simulate_scenario_until_stable,
+)
+from .settings import (
+    SettingsConfigurationError,
+    get_settings,
+    options_with_settings,
+)
+
+WS_GET_CONFIG = f"{DOMAIN}/get_config"
+WS_REFRESH_STATUS = f"{DOMAIN}/refresh_status"
+WS_SAVE_DEVICES = f"{DOMAIN}/save_devices"
+WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
+WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
+WS_SIMULATE = f"{DOMAIN}/simulate"
+WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
+
+
+async def async_register_panel(hass: HomeAssistant) -> None:
+    """Register static resources, authenticated commands, and the sidebar panel."""
+    domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
+
+    if not domain_data.get("static_registered"):
+        panel_path = Path(__file__).parent / "www"
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(PANEL_STATIC_URL, str(panel_path), cache_headers=False)]
+        )
+        domain_data["static_registered"] = True
+
+    if not domain_data.get("commands_registered"):
+        websocket_api.async_register_command(hass, websocket_get_config)
+        websocket_api.async_register_command(hass, websocket_refresh_status)
+        websocket_api.async_register_command(hass, websocket_save_devices)
+        websocket_api.async_register_command(hass, websocket_save_settings)
+        websocket_api.async_register_command(hass, websocket_set_device_override)
+        domain_data["commands_registered"] = True
+
+    websocket_api.async_register_command(hass, websocket_simulate)
+    websocket_api.async_register_command(hass, websocket_simulate_day)
+
+    if not domain_data.get("panel_registered"):
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL_PATH,
+            webcomponent_name=PANEL_WEB_COMPONENT,
+            sidebar_title="Sol Assistant 2",
+            sidebar_icon="mdi:solar-power",
+            module_url=f"{PANEL_STATIC_URL}/panel.js",
+            config_panel_domain=DOMAIN,
+            require_admin=True,
+        )
+        domain_data["panel_registered"] = True
+
+
+@callback
+def async_remove_panel(hass: HomeAssistant) -> None:
+    """Remove the sidebar panel when no config entries are loaded."""
+    domain_data = hass.data.get(DOMAIN, {})
+    if domain_data.get("panel_registered"):
+        frontend.async_remove_panel(hass, PANEL_URL_PATH)
+        domain_data["panel_registered"] = False
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_GET_CONFIG,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_get_config(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return configured profiles and the latest coordinator status."""
+    entries = []
+    for entry_id, coordinator in _get_coordinators(hass).items():
+        config_entry = hass.config_entries.async_get_entry(entry_id)
+        if config_entry is None:
+            continue
+        try:
+            devices = get_device_profiles(dict(config_entry.options))
+            overrides = get_device_overrides(dict(config_entry.options), devices)
+            settings = get_settings(dict(config_entry.options))
+        except (DeviceConfigurationError, SettingsConfigurationError) as err:
+            connection.send_error(msg["id"], "invalid_config", str(err))
+            return
+
+        entries.append(
+            {
+                "entry_id": entry_id,
+                "title": config_entry.title,
+                "devices": devices,
+                "settings": settings,
+                "effective_coordinates": {
+                    "latitude": coordinator.latitude,
+                    "longitude": coordinator.longitude,
+                },
+                "device_overrides": overrides,
+                "enabled_profile_ids": coordinator.data.enabled_profile_ids,
+                "enabled_device_power_kw": coordinator.data.enabled_device_power_kw,
+                "available": coordinator.last_update_success,
+                "last_updated": (
+                    coordinator.last_successful_update.isoformat()
+                    if coordinator.last_successful_update
+                    else None
+                ),
+            }
+        )
+
+    connection.send_result(msg["id"], {"entries": entries})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_REFRESH_STATUS,
+        probatio.Required("entry_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_refresh_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Request an immediate coordinator update for the selected entry."""
+    coordinator = _get_coordinators(hass).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    hass.async_create_task(coordinator.async_request_refresh())
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SAVE_DEVICES,
+        probatio.Required("entry_id"): str,
+        probatio.Required("devices"): list,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_save_devices(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Validate and save profile changes to a loaded config entry."""
+    entry_id = msg.get("entry_id")
+    raw_devices = msg.get("devices")
+    if not isinstance(entry_id, str) or not isinstance(raw_devices, list):
+        connection.send_error(
+            msg["id"], "invalid_format", "An entry ID and device list are required."
+        )
+        return
+
+    if entry_id not in _get_coordinators(hass):
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        options = options_with_device_profiles(config_entry.options, raw_devices)
+    except DeviceConfigurationError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+
+    hass.config_entries.async_update_entry(
+        config_entry,
+        options=options,
+    )
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SAVE_SETTINGS,
+        probatio.Required("entry_id"): str,
+        probatio.Required("settings"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_save_settings(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Validate and save integration settings from the dashboard."""
+    entry_id = msg.get("entry_id")
+    raw_settings = msg.get("settings")
+    if not isinstance(entry_id, str) or not isinstance(raw_settings, dict):
+        connection.send_error(
+            msg["id"], "invalid_format", "An entry ID and settings are required."
+        )
+        return
+
+    if entry_id not in _get_coordinators(hass):
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        options = options_with_settings(config_entry.options, raw_settings)
+    except SettingsConfigurationError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+
+    hass.config_entries.async_update_entry(config_entry, options=options)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SET_OVERRIDE,
+        probatio.Required("entry_id"): str,
+        probatio.Required("profile_id"): str,
+        probatio.Required("enabled"): bool,
+        probatio.Required("hours"): vol.Any(int, float),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_device_override(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set a time-limited manual override for a device group."""
+    entry_id = msg.get("entry_id")
+    profile_id = msg.get("profile_id")
+    enabled = msg.get("enabled")
+    hours = msg.get("hours")
+    if (
+        not isinstance(entry_id, str)
+        or not isinstance(profile_id, str)
+        or not isinstance(enabled, bool)
+        or isinstance(hours, bool)
+        or not isinstance(hours, (int, float))
+    ):
+        connection.send_error(
+            msg["id"],
+            "invalid_format",
+            "An entry, profile, state, and duration are required.",
+        )
+        return
+
+    if entry_id not in _get_coordinators(hass):
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        options = options_with_device_override(
+            config_entry.options, profile_id, enabled, hours
+        )
+    except DeviceConfigurationError as err:
+        connection.send_error(msg["id"], "invalid_override", str(err))
+        return
+
+    hass.config_entries.async_update_entry(config_entry, options=options)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SIMULATE,
+        probatio.Required("entry_id"): str,
+        probatio.Required("enabled_profile_ids"): list,
+        probatio.Required("solar_production_kw"): vol.Any(int, float),
+        probatio.Required("extra_load_kw"): vol.Any(int, float),
+        probatio.Required("battery_soc_percent"): vol.Any(int, float),
+        probatio.Required("test_date"): str,
+        probatio.Required("test_time_hours"): vol.Any(int, float),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_simulate(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Calculate a read-only scenario using configured device overrides."""
+    entry_id = msg.get("entry_id")
+    if not isinstance(entry_id, str):
+        connection.send_error(msg["id"], "invalid_format", "An entry ID is required.")
+        return
+
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        options = dict(config_entry.options)
+        profiles = get_device_profiles(options)
+        enabled_profile_ids = msg["enabled_profile_ids"]
+        now = parse_simulation_datetime(
+            msg["test_date"],
+            msg["test_time_hours"],
+            dt_util.get_default_time_zone(),
+        )
+        simulation = simulate_scenario_until_stable(
+            profiles,
+            coordinator.settings["algorithm"],
+            previous_enabled_profile_ids=enabled_profile_ids,
+            latitude=coordinator.latitude,
+            longitude=coordinator.longitude,
+            panel_tilt_degrees=coordinator.settings["panel_tilt_degrees"],
+            solar_production_kw=msg["solar_production_kw"],
+            extra_load_kw=msg["extra_load_kw"],
+            battery_soc_percent=msg["battery_soc_percent"],
+            now=now,
+        )
+    except (DeviceConfigurationError, ValueError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_simulation", str(err))
+        return
+
+    connection.send_result(msg["id"], simulation)
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SIMULATE_DAY,
+        probatio.Required("entry_id"): str,
+        probatio.Required("test_date"): str,
+        probatio.Required("weather_profile"): str,
+        probatio.Required("battery_soc_percent"): vol.Any(int, float),
+        probatio.Required("extra_load_kw"): vol.Any(int, float),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_simulate_day(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Replay a selected weather day without controlling live devices."""
+    entry_id = msg.get("entry_id")
+    if not isinstance(entry_id, str):
+        connection.send_error(msg["id"], "invalid_format", "An entry ID is required.")
+        return
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        options = dict(config_entry.options)
+        profiles = get_device_profiles(options)
+        simulation_day = parse_simulation_datetime(
+            msg["test_date"], 12, dt_util.get_default_time_zone()
+        ).date()
+        if msg["weather_profile"] not in WEATHER_PROFILES:
+            raise ValueError(
+                f"Weather profile must be one of: {', '.join(WEATHER_PROFILES)}."
+            )
+        simulation = simulate_day(
+            profiles,
+            coordinator.settings["algorithm"],
+            latitude=coordinator.latitude,
+            longitude=coordinator.longitude,
+            panel_tilt_degrees=coordinator.settings["panel_tilt_degrees"],
+            battery_soc_percent=msg["battery_soc_percent"],
+            extra_load_kw=msg["extra_load_kw"],
+            test_date=simulation_day,
+            time_zone=dt_util.get_default_time_zone(),
+            weather_profile=msg["weather_profile"],
+        )
+    except (DeviceConfigurationError, ValueError, OverflowError) as err:
+        connection.send_error(msg["id"], "invalid_simulation", str(err))
+        return
+
+    connection.send_result(msg["id"], simulation)
+
+
+def _get_coordinators(
+    hass: HomeAssistant,
+) -> dict[str, SolAssistant2Coordinator]:
+    """Return coordinators for currently loaded entries."""
+    return hass.data.get(DOMAIN, {}).get("coordinators", {})
