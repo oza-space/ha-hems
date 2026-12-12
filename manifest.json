@@ -1,0 +1,21 @@
+{
+  "domain": "sol_assistant_2",
+  "name": "Sol Assistant 2",
+  "codeowners": [
+    "@OZA"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://here.com",
+  "homekit": {},
+  "iot_class": "local_polling",
+  "requirements": [],
+  "single_config_entry": false,
+  "ssdp": [],
+  "version": "1.0.1",
+  "zeroconf": []
+}
