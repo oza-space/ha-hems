@@ -256,6 +256,8 @@ class SolAssistant2Panel extends HTMLElement {
         .settings-section { margin-top: 20px; }
         .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
         .settings-section h2 { margin-top: 0; }
+        .settings-group { grid-column: 1 / -1; margin: 0; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
+        .settings-group legend { padding: 0 6px; font-weight: 600; }
         .range-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
         .date-time-group { margin: 0 0 18px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
         .date-time-group legend { padding: 0 6px; font-weight: 600; }
@@ -1583,15 +1585,24 @@ class SolAssistant2Panel extends HTMLElement {
       input.required = options.required !== false;
       input.disabled = this._loading;
       label.append(input);
-      fields.append(label);
+      (options.container ?? fields).append(label);
     };
 
+    const batteryGroup = document.createElement("fieldset");
+    batteryGroup.className = "settings-group";
+    const batteryLegend = document.createElement("legend");
+    batteryLegend.textContent = "Battery state of charge";
+    const batteryFields = document.createElement("div");
+    batteryFields.className = "settings-grid";
+    batteryGroup.append(batteryLegend, batteryFields);
+
     addInput("power_scale", "Power sensor scale to kW", settings.power_scale, { min: 0 });
+    fields.append(batteryGroup);
     addInput(
       "state_of_charge_scale",
       "Battery state-of-charge sensor scale",
       settings.state_of_charge_scale,
-      { min: 0 },
+      { min: 0, container: batteryFields },
     );
     addInput(
       "override_duration_hours",
@@ -1648,7 +1659,7 @@ class SolAssistant2Panel extends HTMLElement {
       });
       entityPickers.set(key, picker);
       label.append(picker);
-      fields.append(label);
+      (key === "state_of_charge" ? batteryFields : fields).append(label);
     }
     for (const [key, labelText, min, max, step, required = true] of ALGORITHM_FIELDS) {
       addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
