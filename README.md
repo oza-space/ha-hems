@@ -42,15 +42,16 @@ sidebar. The panel is available to administrators and provides:
   power and state-of-charge unit scales, and configure every allocation
   threshold, hysteresis point, smoothing weight, fit tolerance, and debit
   rounding precision. Choose the weighted debit (default) or PID controller
-  strategy; PID gains, trend prediction horizon, and maximum upward and
-  downward debit rates, stable-surplus time before enabling, deficit hold time
-  before shedding, and an enable power reserve are configurable.
-  Active variable-power device groups select the highest mode supported by the
-  current measured power balance, so they can react within one update instead
-  of waiting for the PID-smoothed debit. Under PID control, brief imports do
-  not shed a device; a disabled device is enabled only after PID-predicted
-  surplus including the configured reserve has remained sufficient for the
-  stable-surplus interval.
+  strategy; PID gains, trend prediction horizon, maximum upward and downward
+  debit rates, and deficit hold time before shedding are configurable.
+  Independent profiles are considered in configured priority order. When a
+  higher-priority profile needs more power, lower-priority enabled profiles are
+  switched off from lowest priority until it fits. If no independent profile
+  can use the surplus, active variable-power groups select the highest mode
+  supported by the selected strategy's debit output, allowing a mode switch
+  within one update. Under PID control, brief imports do not shed a device; a
+  device is enabled when the selected strategy's debit output covers its power
+  requirement.
   The panel production cutoff defaults to a 30% direct-sun
   factor, calculated with the cosine of the angle of incidence. This is a
   geometric estimate, not a weather or power forecast. Panels are assumed to

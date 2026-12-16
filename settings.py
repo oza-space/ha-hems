@@ -28,6 +28,8 @@ LEGACY_SENSOR_ENTITY_KEYS = {"sun"}
 LEGACY_ALGORITHM_KEYS = {
     "solar_window_start_hours",
     "solar_window_end_hours",
+    "pid_enable_stability_minutes",
+    "pid_enable_power_margin_kw",
 }
 
 DEFAULT_SETTINGS = {

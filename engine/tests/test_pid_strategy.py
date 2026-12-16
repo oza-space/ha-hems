@@ -84,7 +84,7 @@ class PIDStrategyTests(unittest.TestCase):
 
         self.assertEqual(result.weighted_debit_kw, 0.15)
 
-    def test_pid_waits_for_stable_surplus_before_enabling_device(self) -> None:
+    def test_pid_enables_device_when_weighted_debit_covers_its_power(self) -> None:
         assistant = SolAssistant(
             [DeviceProfile("heater", "heater", 0.25)],
             config=AlgorithmConfig(
@@ -93,28 +93,14 @@ class PIDStrategyTests(unittest.TestCase):
                 pid_ki=0,
                 pid_kd=0,
                 pid_prediction_horizon_minutes=0,
-                pid_enable_stability_minutes=2,
-                pid_enable_power_margin_kw=0,
+                pid_max_increase_kw_per_minute=1,
             ),
         )
-        enabled_states = []
-        previous_debit = 0.0
-        enabled_ids: tuple[str, ...] = ()
 
-        for minute in range(4):
-            result = assistant.calculate(
-                self.make_input(
-                    export_to_grid_kw=1,
-                    previous_weighted_debit_kw=previous_debit,
-                    enabled_profile_ids=enabled_ids,
-                    now=self.now + timedelta(minutes=minute),
-                )
-            )
-            enabled_states.append(result.enabled_profile_ids)
-            previous_debit = result.weighted_debit_kw
-            enabled_ids = result.enabled_profile_ids
+        result = assistant.calculate(self.make_input(export_to_grid_kw=1))
 
-        self.assertEqual(enabled_states, [(), (), (), ("heater",)])
+        self.assertEqual(result.weighted_debit_kw, 1)
+        self.assertEqual(result.enabled_profile_ids, ("heater",))
 
     def test_pid_holds_during_brief_import_and_sheds_after_persistent_deficit(
         self,

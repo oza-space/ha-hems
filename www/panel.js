@@ -22,9 +22,7 @@ const ALGORITHM_FIELDS = [
   ["pid_integral_limit_kw", "PID integral limit (kW)", 0],
   ["pid_max_decrease_kw_per_minute", "PID maximum debit decrease (kW/min)", 0],
   ["pid_max_increase_kw_per_minute", "PID maximum debit increase (kW/min)", 0],
-  ["pid_enable_stability_minutes", "PID stable surplus before enabling (minutes)", 0],
   ["pid_deficit_persistence_minutes", "PID persistent deficit before shedding (minutes)", 0],
-  ["pid_enable_power_margin_kw", "PID surplus reserve before enabling (kW)", 0],
 ];
 const DEBIT_STRATEGIES = [
   ["weighted", "Weighted debit"],

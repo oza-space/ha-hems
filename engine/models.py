@@ -30,9 +30,7 @@ class AlgorithmConfig:
     pid_integral_limit_kw: float = 10.0
     pid_max_decrease_kw_per_minute: float = 0.15
     pid_max_increase_kw_per_minute: float = 0.15
-    pid_enable_stability_minutes: float = 5.0
     pid_deficit_persistence_minutes: float = 5.0
-    pid_enable_power_margin_kw: float = 0.2
 
     def __post_init__(self) -> None:
         """Reject invalid configuration before it reaches the allocator."""
@@ -54,9 +52,7 @@ class AlgorithmConfig:
             self.pid_integral_limit_kw,
             self.pid_max_decrease_kw_per_minute,
             self.pid_max_increase_kw_per_minute,
-            self.pid_enable_stability_minutes,
             self.pid_deficit_persistence_minutes,
-            self.pid_enable_power_margin_kw,
         )
         if any(
             isinstance(value, bool)
@@ -77,9 +73,7 @@ class AlgorithmConfig:
             self.pid_integral_limit_kw,
             self.pid_max_decrease_kw_per_minute,
             self.pid_max_increase_kw_per_minute,
-            self.pid_enable_stability_minutes,
             self.pid_deficit_persistence_minutes,
-            self.pid_enable_power_margin_kw,
         )
         if any(value < 0 for value in non_negative):
             raise ValueError(
