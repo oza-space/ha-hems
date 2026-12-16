@@ -49,7 +49,6 @@ class SolAssistant:
         }
         self._battery_set_for_charging = True
         self._deficit_since: dict[str, datetime] = {}
-        self._surplus_since: dict[str, datetime] = {}
 
     def calculate(self, input_data: SolarInput) -> SolarOutput:
         """Return the next allocation state for the supplied measurements."""
@@ -90,7 +89,6 @@ class SolAssistant:
             self._battery_set_for_charging
         )
         automatic_assistant._deficit_since = self._deficit_since
-        automatic_assistant._surplus_since = self._surplus_since
         automatic_result = automatic_assistant._calculate_automatically(
             replace(input_data, enabled_profile_ids=automatic_ids)
         )
@@ -147,9 +145,6 @@ class SolAssistant:
         if is_pid:
             self._refresh_deficit_timers(
                 enabled_ids, current_debit_kw, input_data.now
-            )
-            self._refresh_surplus_timers(
-                enabled_ids, weighted_debit_kw, input_data.now
             )
 
         if battery_charge_shortfall:
@@ -212,9 +207,6 @@ class SolAssistant:
                 predicted_output_kwh,
             )
 
-        adjusted_groups = self._adjust_variable_power_modes(
-            enabled_ids, weighted_debit_kw
-        )
         variable_groups = {
             profile.device_group_id
             for profile in self.profiles
@@ -230,8 +222,6 @@ class SolAssistant:
             profile_id = profile.profile_id
             if profile_id in enabled_ids:
                 devices_to_enable.append(profile_id)
-                continue
-            if profile.device_group_id in adjusted_groups:
                 continue
             if device_to_add_found:
                 continue
@@ -254,14 +244,6 @@ class SolAssistant:
                     device_to_add_found = True
                     continue
 
-            if (
-                is_pid
-                and not self._pid_surplus_is_stable(
-                    profile_id, input_data.now
-                )
-            ):
-                continue
-
             if weighted_debit_kw >= required_power_kw:
                 devices_to_enable.append(profile_id)
                 device_to_add_found = True
@@ -276,6 +258,11 @@ class SolAssistant:
                     enabled_ids.remove(profile_id_to_switch_off)
                 devices_to_enable.append(profile_id)
                 device_to_add_found = True
+
+        if not device_to_add_found and weighted_debit_kw >= 0:
+            self._adjust_variable_power_modes(
+                devices_to_enable, weighted_debit_kw
+            )
 
         return self._output(
             weighted_debit_kw,
@@ -303,52 +290,6 @@ class SolAssistant:
                 self._deficit_since.setdefault(group_id, now)
         elif current_debit_kw >= self.config.importing_power_threshold_kw:
             self._deficit_since.clear()
-
-    def _refresh_surplus_timers(
-        self,
-        enabled_ids: list[str],
-        weighted_debit_kw: float,
-        now: datetime,
-    ) -> None:
-        active_groups = {
-            self._profile_by_id[profile_id].device_group_id
-            for profile_id in enabled_ids
-        }
-        pid_strategy = self.debit_strategy
-        predicted_debit_kw = (
-            pid_strategy.predicted_debit_kw
-            if isinstance(pid_strategy, PIDControllerStrategy)
-            else None
-        )
-        eligible_profile_ids: set[str] = set()
-        for profile in self.profiles:
-            if profile.profile_id in enabled_ids:
-                continue
-            if profile.device_group_id in active_groups:
-                continue
-            required_power_kw = (
-                profile.max_power_kw + self.config.pid_enable_power_margin_kw
-            )
-            if (
-                predicted_debit_kw is not None
-                and weighted_debit_kw >= required_power_kw
-                and predicted_debit_kw >= required_power_kw
-            ):
-                eligible_profile_ids.add(profile.profile_id)
-                self._surplus_since.setdefault(profile.profile_id, now)
-            else:
-                self._surplus_since.pop(profile.profile_id, None)
-        for profile_id in tuple(self._surplus_since):
-            if profile_id not in eligible_profile_ids:
-                self._surplus_since.pop(profile_id)
-
-    def _pid_surplus_is_stable(
-        self, profile_id: str, now: datetime
-    ) -> bool:
-        since = self._surplus_since.get(profile_id)
-        return since is not None and now - since >= timedelta(
-            minutes=self.config.pid_enable_stability_minutes
-        )
 
     def _has_persistent_deficit(self, group_id: str, now: datetime) -> bool:
         since = self._deficit_since.get(group_id)
