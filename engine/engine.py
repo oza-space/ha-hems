@@ -169,7 +169,7 @@ class SolAssistant:
         if battery_state_low or weighted_debit_kw < 0:
             if is_pid and not battery_state_low:
                 adjusted_groups = self._adjust_variable_power_modes(
-                    enabled_ids, current_debit_kw
+                    enabled_ids, weighted_debit_kw
                 )
                 if adjusted_groups:
                     return self._output(
@@ -183,7 +183,7 @@ class SolAssistant:
                 if profile_id not in enabled_ids:
                     continue
                 profile = self._profile_by_id[profile_id]
-                available_power_kw = current_debit_kw + profile.max_power_kw
+                available_power_kw = weighted_debit_kw + profile.max_power_kw
                 lower_mode_id = self._get_lower_power_mode(
                     profile, available_power_kw
                 )
@@ -191,7 +191,7 @@ class SolAssistant:
                     enabled_ids[enabled_ids.index(profile_id)] = lower_mode_id
                     break
                 should_shed = (
-                    current_debit_kw < 0 or battery_set_for_charging
+                    weighted_debit_kw < 0 or battery_set_for_charging
                 )
                 if (
                     is_pid
@@ -213,7 +213,7 @@ class SolAssistant:
             )
 
         adjusted_groups = self._adjust_variable_power_modes(
-            enabled_ids, current_debit_kw
+            enabled_ids, weighted_debit_kw
         )
         variable_groups = {
             profile.device_group_id
@@ -357,7 +357,7 @@ class SolAssistant:
         )
 
     def _adjust_variable_power_modes(
-        self, enabled_ids: list[str], current_debit_kw: float
+        self, enabled_ids: list[str], debit_kw: float
     ) -> set[str]:
         """Quickly select a fitting mode for one currently active variable device."""
         for profile in reversed(self.profiles):
@@ -371,7 +371,7 @@ class SolAssistant:
             if len(group_profiles) < 2:
                 continue
 
-            available_power_kw = current_debit_kw + profile.max_power_kw
+            available_power_kw = debit_kw + profile.max_power_kw
             fitting_modes = [
                 candidate
                 for candidate in group_profiles

@@ -273,6 +273,10 @@ class SolAssistant2Panel extends HTMLElement {
         .day-generation-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
         .test-time-controls { display: flex; align-items: end; gap: 12px; }
         .solar-production-curve { display: block; width: 100%; max-height: 280px; margin: 12px 0 20px; }
+        .simulation-chart-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: -12px 0 20px; color: var(--secondary-text-color); font-size: .9rem; }
+        .simulation-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .simulation-chart-legend i { width: 16px; height: 3px; background: var(--primary-color); }
+        .simulation-chart-legend .debit-legend { background: var(--warning-color, #ff9800); }
         tr.simulated-enabled-row { background: color-mix(in srgb, var(--success-color, #2e7d32) 14%, transparent); }
         tr.simulated-enabled-row td { color: var(--success-color, #2e7d32); }
         @media (max-width: 600px) { main { padding: 16px; } .toolbar { align-items: stretch; } }
@@ -1253,14 +1257,22 @@ class SolAssistant2Panel extends HTMLElement {
     svg.setAttribute("role", "img");
     svg.setAttribute(
       "aria-label",
-      "Solar production curve for the selected day",
+      "Solar production and debit controller curves for the selected day, in kilowatts",
     );
 
     const plot = { left: 52, right: 884, top: 16, bottom: 178 };
-    const peak = Math.max(
+    const minKw = Math.min(
+      0,
+      ...result.samples.map((sample) => sample.weighted_debit_kw),
+    );
+    const maxKw = Math.max(
       1,
       ...result.samples.map((sample) => sample.solar_production_kw),
+      ...result.samples.map((sample) => sample.weighted_debit_kw),
     );
+    const rangeKw = maxKw - minKw;
+    const valueToY = (value) =>
+      plot.bottom - ((plot.bottom - plot.top) * (value - minKw)) / rangeKw;
     const makeElement = (name, attributes, text = "") => {
       const element = document.createElementNS(namespace, name);
       for (const [key, value] of Object.entries(attributes)) {
@@ -1274,7 +1286,7 @@ class SolAssistant2Panel extends HTMLElement {
 
     for (let step = 0; step <= 4; step += 1) {
       const y = plot.bottom - ((plot.bottom - plot.top) * step) / 4;
-      const kw = (peak * step) / 4;
+      const kw = minKw + (rangeKw * step) / 4;
       svg.append(
         makeElement("line", {
           x1: plot.left,
@@ -1302,9 +1314,14 @@ class SolAssistant2Panel extends HTMLElement {
     const points = result.samples
       .map((sample, index) => {
         const x = plot.left + ((plot.right - plot.left) * index) / lastIndex;
-        const y =
-          plot.bottom -
-          ((plot.bottom - plot.top) * sample.solar_production_kw) / peak;
+        const y = valueToY(sample.solar_production_kw);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    const debitPoints = result.samples
+      .map((sample, index) => {
+        const x = plot.left + ((plot.right - plot.left) * index) / lastIndex;
+        const y = valueToY(sample.weighted_debit_kw);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(" ");
@@ -1313,6 +1330,13 @@ class SolAssistant2Panel extends HTMLElement {
         points,
         fill: "none",
         stroke: "var(--primary-color)",
+        "stroke-width": 2,
+        "vector-effect": "non-scaling-stroke",
+      }),
+      makeElement("polyline", {
+        points: debitPoints,
+        fill: "none",
+        stroke: "var(--warning-color, #ff9800)",
         "stroke-width": 2,
         "vector-effect": "non-scaling-stroke",
       }),
@@ -1353,6 +1377,21 @@ class SolAssistant2Panel extends HTMLElement {
       }),
     );
     container.append(svg);
+    const legend = document.createElement("div");
+    legend.className = "simulation-chart-legend";
+    for (const [label, className] of [
+      ["Solar production", ""],
+      ["Debit controller", "debit-legend"],
+    ]) {
+      const item = document.createElement("span");
+      const swatch = document.createElement("i");
+      if (className) {
+        swatch.className = className;
+      }
+      item.append(swatch, label);
+      legend.append(item);
+    }
+    container.append(legend);
   }
 
   _updateSolarCurveCursor() {

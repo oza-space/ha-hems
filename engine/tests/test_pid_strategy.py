@@ -149,7 +149,7 @@ class PIDStrategyTests(unittest.TestCase):
         )
         self.assertEqual(after_persistence.enabled_profile_ids, ())
 
-    def test_variable_device_changes_mode_from_measured_power_balance(self) -> None:
+    def test_variable_device_mode_follows_weighted_debit(self) -> None:
         profiles = [
             DeviceProfile("low", "variable", 0.5),
             DeviceProfile("medium", "variable", 1.4),
@@ -160,25 +160,47 @@ class PIDStrategyTests(unittest.TestCase):
             config=AlgorithmConfig(debit_strategy="pid"),
         )
 
-        downshifted = assistant.calculate(
+        transient_deficit = assistant.calculate(
             self.make_input(
                 import_from_grid_kw=0.5,
                 previous_weighted_debit_kw=1.0,
                 enabled_profile_ids=("high",),
             )
         )
-        self.assertEqual(downshifted.enabled_profile_ids, ("medium",))
-        self.assertGreater(downshifted.weighted_debit_kw, 0)
+        self.assertEqual(transient_deficit.enabled_profile_ids, ("high",))
+        self.assertGreater(transient_deficit.weighted_debit_kw, 0)
 
         upgraded = assistant.calculate(
             self.make_input(
                 export_to_grid_kw=1.5,
-                previous_weighted_debit_kw=downshifted.weighted_debit_kw,
-                enabled_profile_ids=downshifted.enabled_profile_ids,
+                previous_weighted_debit_kw=transient_deficit.weighted_debit_kw,
+                enabled_profile_ids=transient_deficit.enabled_profile_ids,
                 now=self.now + timedelta(minutes=1),
             )
         )
         self.assertEqual(upgraded.enabled_profile_ids, ("high",))
+
+    def test_weighted_strategy_does_not_downshift_on_transient_current_deficit(
+        self,
+    ) -> None:
+        assistant = SolAssistant(
+            [
+                DeviceProfile("low", "variable", 0.5),
+                DeviceProfile("medium", "variable", 1.4),
+                DeviceProfile("high", "variable", 2.5),
+            ]
+        )
+
+        result = assistant.calculate(
+            self.make_input(
+                import_from_grid_kw=0.5,
+                previous_weighted_debit_kw=1.0,
+                enabled_profile_ids=("high",),
+            )
+        )
+
+        self.assertGreater(result.weighted_debit_kw, 0)
+        self.assertEqual(result.enabled_profile_ids, ("high",))
 
 
 if __name__ == "__main__":
