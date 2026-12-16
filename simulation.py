@@ -62,6 +62,7 @@ def simulate_scenario(
     *,
     overrides: Sequence[Mapping[str, Any]] = (),
     previous_enabled_profile_ids: Sequence[str] = (),
+    previous_weighted_debit_kw: float = 0.0,
     latitude: float,
     longitude: float,
     panel_tilt_degrees: float,
@@ -161,7 +162,7 @@ def simulate_scenario(
             longitude=longitude,
             panel_tilt_degrees=panel_tilt_degrees,
             now=now,
-            prevSolarDebitKw=0.0,
+            prevSolarDebitKw=previous_weighted_debit_kw,
             enabled_devices=str(list(previous_enabled_profile_ids)),
             pLoadKw=load_consumption_kw,
             pImportingKw=import_from_grid_kw,
@@ -207,6 +208,7 @@ def simulate_scenario_until_stable(
 ) -> dict[str, Any]:
     """Repeat allocation steps until the enabled profile set stops changing."""
     enabled_profile_ids = list(previous_enabled_profile_ids)
+    weighted_debit_kw = 0.0
     seen_profile_sets: set[tuple[str, ...]] = {
         tuple(enabled_profile_ids)
     }
@@ -216,6 +218,7 @@ def simulate_scenario_until_stable(
             config,
             overrides=overrides,
             previous_enabled_profile_ids=enabled_profile_ids,
+            previous_weighted_debit_kw=weighted_debit_kw,
             latitude=latitude,
             longitude=longitude,
             panel_tilt_degrees=panel_tilt_degrees,
@@ -225,6 +228,7 @@ def simulate_scenario_until_stable(
             now=now,
         )
         next_enabled_profile_ids = result["enabled_profile_ids"]
+        weighted_debit_kw = result["weighted_debit_kw"]
         next_profile_set = tuple(next_enabled_profile_ids)
         if next_profile_set == tuple(enabled_profile_ids):
             return result
