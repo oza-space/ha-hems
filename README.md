@@ -38,8 +38,10 @@ sidebar. The panel is available to administrators and provides:
   grid energy totals, and profile transitions.
 - **Inputs and allocation settings**: select each power and battery source
   entity with a Home Assistant entity picker, optionally override the location,
-  set the panel tilt (default 32 degrees from horizontal), adjust the
-  power and state-of-charge unit scales, and configure every allocation
+  set the panel tilt (default 32 degrees from horizontal), choose each power
+  sensor's unit (auto-detected from the sensor's `unit_of_measurement`, or
+  overridden to W or kW), adjust the state-of-charge unit scale, and configure
+  every allocation
   threshold, hysteresis point, smoothing weight, fit tolerance, and debit
   rounding precision. Choose the weighted debit (default) or PID controller
   strategy; PID gains, trend prediction horizon, maximum upward and downward
@@ -90,7 +92,8 @@ group name.
 
 Settings are stored alongside profiles in the integration config entry options.
 Existing entries without saved settings use the existing power and battery
-sensor IDs, 0.001 power scale, 0.5-hour manual
+sensor IDs, auto-detected power sensor units (falling back to W when
+unrecognized), 0.5-hour manual
 override duration, and allocation defaults from the standalone library.
 
 The panel does not directly control Home Assistant entities. Existing

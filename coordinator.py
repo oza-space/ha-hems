@@ -19,7 +19,13 @@ from .const import (
     UPDATE_COOLDOWN_SECONDS,
 )
 from .device_config import get_device_overrides, get_device_profiles
-from .settings import get_settings, resolve_coordinates
+from .settings import (
+    AUTO_POWER_UNIT,
+    POWER_UNIT_SCALES,
+    detect_power_scale,
+    get_settings,
+    resolve_coordinates,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +73,7 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
         self.boot_time: datetime | None = None
         self._initial_update: bool = True
         self.last_successful_update: datetime | None = None
+        self._warned_power_units: set[tuple[str, object]] = set()
 
         # Initialise logic here
         options = dict(config_entry.options)
@@ -103,6 +110,32 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             return 0.0
         return value * scale
 
+    def getPowerSensorValueKw(self, sensorId: str, configured_unit: str) -> float:
+        """Read a power sensor and convert it to kW."""
+        sensor = self.hass.states.get(sensorId)
+        if sensor is None or sensor.state in ("unknown", "unavailable"):
+            return 0.0
+        try:
+            value = float(sensor.state)
+        except (TypeError, ValueError):
+            return 0.0
+        if configured_unit == AUTO_POWER_UNIT:
+            detected_unit = sensor.attributes.get("unit_of_measurement")
+            scale = detect_power_scale(detected_unit)
+            if scale is None:
+                warning_key = (sensorId, detected_unit)
+                if warning_key not in self._warned_power_units:
+                    self._warned_power_units.add(warning_key)
+                    _LOGGER.warning(
+                        "Unrecognized power unit %r for %s; assuming W (0.001 scale to kW)",
+                        detected_unit,
+                        sensorId,
+                    )
+                scale = POWER_UNIT_SCALES["W"]
+        else:
+            scale = POWER_UNIT_SCALES[configured_unit]
+        return value * scale
+
     async def _async_update_data(self) -> SensorData:
         """Fetch data from API endpoint.
 
@@ -111,19 +144,26 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
         """
 
         entities = self.settings["sensor_entities"]
-        power_scale = self.settings["power_scale"]
-        pLoadKw = self.getSensorValue(entities["load_consumption_power"], power_scale)
-        pImportingKw = self.getSensorValue(
-            entities["import_from_grid_power"], power_scale
+        power_units = self.settings["power_units"]
+        pLoadKw = self.getPowerSensorValueKw(
+            entities["load_consumption_power"],
+            power_units["load_consumption_power"],
         )
-        pExportingKw = self.getSensorValue(
-            entities["export_to_grid_power"], power_scale
+        pImportingKw = self.getPowerSensorValueKw(
+            entities["import_from_grid_power"],
+            power_units["import_from_grid_power"],
         )
-        battery_charging = self.getSensorValue(
-            entities["battery_charging_power"], power_scale
+        pExportingKw = self.getPowerSensorValueKw(
+            entities["export_to_grid_power"],
+            power_units["export_to_grid_power"],
         )
-        battery_discharging = self.getSensorValue(
-            entities["battery_discharging_power"], power_scale
+        battery_charging = self.getPowerSensorValueKw(
+            entities["battery_charging_power"],
+            power_units["battery_charging_power"],
+        )
+        battery_discharging = self.getPowerSensorValueKw(
+            entities["battery_discharging_power"],
+            power_units["battery_discharging_power"],
         )
         battery_state_percents = self.getSensorValue(
             entities["state_of_charge"], self.settings["state_of_charge_scale"]

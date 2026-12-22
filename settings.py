@@ -15,6 +15,38 @@ from .engine import AlgorithmConfig
 
 
 
+POWER_SENSOR_KEYS = (
+    "load_consumption_power",
+    "import_from_grid_power",
+    "export_to_grid_power",
+    "battery_charging_power",
+    "battery_discharging_power",
+)
+POWER_UNIT_SCALES = {
+    "W": 0.001,
+    "kW": 1.0,
+}
+AUTO_POWER_UNIT = "auto"
+VALID_POWER_UNITS = (AUTO_POWER_UNIT, "W", "kW")
+DEFAULT_POWER_UNIT = AUTO_POWER_UNIT
+DEFAULT_POWER_UNITS = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
+_DETECTED_POWER_UNIT_SCALES = {
+    "mW": 0.000001,
+    "W": 0.001,
+    "w": 0.001,
+    "kW": 1.0,
+    "kw": 1.0,
+    "KW": 1.0,
+    "MW": 1000.0,
+}
+
+
+def detect_power_scale(unit_of_measurement: object) -> float | None:
+    """Return the multiplier to convert a sensor unit to kW, if recognized."""
+    if not isinstance(unit_of_measurement, str):
+        return None
+    return _DETECTED_POWER_UNIT_SCALES.get(unit_of_measurement.strip())
+
 DEFAULT_SENSOR_ENTITIES = {
     "load_consumption_power": "sensor.tpj2bm207x_load_consumption_power",
     "import_from_grid_power": "sensor.tpj2bm207x_import_from_grid_power",
@@ -33,7 +65,7 @@ LEGACY_ALGORITHM_KEYS = {
 }
 
 DEFAULT_SETTINGS = {
-    "power_scale": 0.001,
+    "power_units": DEFAULT_POWER_UNITS,
     "state_of_charge_scale": 1.0,
     "override_duration_hours": 0.5,
     "latitude": None,
@@ -52,6 +84,7 @@ def default_settings() -> dict[str, Any]:
     """Return a fresh copy of the active default settings."""
     return {
         **DEFAULT_SETTINGS,
+        "power_units": DEFAULT_POWER_UNITS.copy(),
         "sensor_entities": DEFAULT_SENSOR_ENTITIES.copy(),
         "algorithm": asdict(AlgorithmConfig()),
     }
@@ -75,13 +108,15 @@ def options_with_settings(
     current_settings = get_settings(options)
     merged_settings = current_settings.copy()
     for key, setting in value.items():
-        if key in ("sensor_entities", "algorithm") and isinstance(
+        if key in ("sensor_entities", "algorithm", "power_units") and isinstance(
             setting, Mapping
         ):
             legacy_keys = (
                 LEGACY_SENSOR_ENTITY_KEYS
                 if key == "sensor_entities"
                 else LEGACY_ALGORITHM_KEYS
+                if key == "algorithm"
+                else set()
             )
             merged_settings[key] = {
                 **current_settings[key],
@@ -251,11 +286,41 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         else:
             normalized_algorithm[key] = normalized_number
 
-    power_scale = _finite_number(
-        value.get("power_scale", defaults["power_scale"]), "Power scale"
-    )
-    if power_scale <= 0:
-        raise SettingsConfigurationError("Power scale must be greater than zero.")
+    fallback_power_unit = DEFAULT_POWER_UNIT
+    if "power_units" not in value and "power_scale" in value:
+        legacy_power_scale = _finite_number(value["power_scale"], "Power scale")
+        if legacy_power_scale <= 0:
+            raise SettingsConfigurationError("Power scale must be greater than zero.")
+        if math.isclose(legacy_power_scale, 1.0):
+            fallback_power_unit = "kW"
+        elif math.isclose(legacy_power_scale, 0.001):
+            fallback_power_unit = "W"
+
+    if "power_units" in value:
+        power_units = value["power_units"]
+    elif partial or "power_scale" in value:
+        power_units = {key: fallback_power_unit for key in POWER_SENSOR_KEYS}
+    else:
+        raise SettingsConfigurationError("Settings are missing required fields.")
+
+    if not isinstance(power_units, Mapping):
+        raise SettingsConfigurationError("Power units must be an object.")
+
+    missing_power_unit_fields = set(POWER_SENSOR_KEYS) - set(power_units)
+    if not partial and missing_power_unit_fields:
+        raise SettingsConfigurationError("Settings are missing required fields.")
+
+    normalized_power_units = {key: fallback_power_unit for key in POWER_SENSOR_KEYS}
+    for key, unit in power_units.items():
+        if key not in normalized_power_units:
+            if partial:
+                continue
+            raise SettingsConfigurationError(f"Unknown power unit setting: {key}.")
+        if unit not in VALID_POWER_UNITS:
+            raise SettingsConfigurationError(
+                f"Power unit for {key} must be 'auto', 'W', or 'kW'."
+            )
+        normalized_power_units[key] = unit
 
     state_of_charge_scale = _finite_number(
         value.get(
@@ -303,7 +368,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         raise SettingsConfigurationError(str(err)) from err
 
     return {
-        "power_scale": power_scale,
+        "power_units": normalized_power_units,
         "state_of_charge_scale": state_of_charge_scale,
         "override_duration_hours": override_duration,
         "latitude": latitude,

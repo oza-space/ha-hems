@@ -28,6 +28,49 @@ const DEBIT_STRATEGIES = [
   ["weighted", "Weighted debit"],
   ["pid", "PID controller"],
 ];
+const BATTERY_FIELDS = new Set([
+  "battery_charging_limit_kw",
+  "battery_state_threshold_percent",
+  "battery_charging_upper_percent",
+  "battery_charging_lower_percent",
+  "battery_capacity_kwh",
+  "battery_charge_safety_coefficient",
+]);
+const LOCATION_FIELDS = new Set([
+  "minimum_panel_production_percent",
+  "solar_peak_power_kw",
+]);
+const DEBIT_STRATEGY_FIELDS = {
+  weighted: new Set(["debit_mean_weight"]),
+  pid: new Set([
+    "pid_kp",
+    "pid_ki",
+    "pid_kd",
+    "pid_prediction_horizon_minutes",
+    "pid_integral_limit_kw",
+    "pid_max_decrease_kw_per_minute",
+    "pid_max_increase_kw_per_minute",
+    "pid_deficit_persistence_minutes",
+  ]),
+};
+const POWER_UNITS = [
+  ["auto", "Auto (detect from sensor)"],
+  ["W", "Watt (W)"],
+  ["kW", "Kilowatt (kW)"],
+];
+const POWER_UNIT_SCALES = {
+  W: 0.001,
+  kW: 1,
+};
+const DETECTED_POWER_UNIT_SCALES = {
+  mW: 0.000001,
+  W: 0.001,
+  w: 0.001,
+  kW: 1,
+  kw: 1,
+  KW: 1,
+  MW: 1000,
+};
 const ENTITY_FIELDS = [
   ["load_consumption_power", "Load consumption power", "sensor"],
   ["import_from_grid_power", "Import from grid power", "sensor"],
@@ -36,6 +79,9 @@ const ENTITY_FIELDS = [
   ["battery_discharging_power", "Battery discharging power", "sensor"],
   ["state_of_charge", "Battery state of charge", "sensor"],
 ];
+const POWER_SENSOR_KEYS = ENTITY_FIELDS.map(([key]) => key).filter(
+  (key) => key !== "state_of_charge",
+);
 
 class SolAssistant2Panel extends HTMLElement {
   constructor() {
@@ -736,6 +782,15 @@ class SolAssistant2Panel extends HTMLElement {
     }
   }
 
+  _detectPowerUnit(entityId) {
+    const raw = this._hass?.states?.[entityId]?.attributes?.unit_of_measurement;
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const unit = raw.trim();
+    return Object.hasOwn(DETECTED_POWER_UNIT_SCALES, unit) ? unit : null;
+  }
+
   _initialDryRunInputs() {
     const now = new Date();
     const settings = this._entry.settings;
@@ -743,8 +798,15 @@ class SolAssistant2Panel extends HTMLElement {
     const readPower = (key) => {
       const entityId = settings.sensor_entities[key];
       const value = Number(states[entityId]?.state);
+      const configuredUnit = settings.power_units[key];
+      const detectedUnit =
+        configuredUnit === "auto" ? this._detectPowerUnit(entityId) : null;
+      const scale =
+        configuredUnit === "auto"
+          ? (DETECTED_POWER_UNIT_SCALES[detectedUnit] ?? 0.001)
+          : (POWER_UNIT_SCALES[configuredUnit] ?? 0.001);
       return Number.isFinite(value)
-        ? Math.max(0, value * settings.power_scale)
+        ? Math.max(0, value * scale)
         : 0;
     };
     const load = readPower("load_consumption_power");
@@ -1623,49 +1685,48 @@ class SolAssistant2Panel extends HTMLElement {
       input.disabled = this._loading;
       label.append(input);
       (options.container ?? fields).append(label);
+      return { label, input };
     };
 
-    const batteryGroup = document.createElement("fieldset");
-    batteryGroup.className = "settings-group";
-    const batteryLegend = document.createElement("legend");
-    batteryLegend.textContent = "Battery state of charge";
-    const batteryFields = document.createElement("div");
-    batteryFields.className = "settings-grid";
-    batteryGroup.append(batteryLegend, batteryFields);
+    const createSettingsGroup = (legendText) => {
+      const group = document.createElement("fieldset");
+      group.className = "settings-group";
+      const legend = document.createElement("legend");
+      legend.textContent = legendText;
+      const groupFields = document.createElement("div");
+      groupFields.className = "settings-grid";
+      group.append(legend, groupFields);
+      return { group, fields: groupFields };
+    };
 
-    addInput("power_scale", "Power sensor scale to kW", settings.power_scale, { min: 0 });
-    fields.append(batteryGroup);
-    addInput(
-      "state_of_charge_scale",
-      "Battery state-of-charge sensor scale",
-      settings.state_of_charge_scale,
-      { min: 0, container: batteryFields },
-    );
     addInput(
       "override_duration_hours",
       "Default manual override duration (hours)",
       settings.override_duration_hours,
       { min: 0 },
     );
+    const locationGroup = createSettingsGroup("Location and panel tilt");
     addInput(
       "latitude",
       "Latitude currently used (change to override)",
       settings.latitude ?? this._entry.effective_coordinates.latitude,
-      { min: -90, max: 90, required: false },
+      { min: -90, max: 90, required: false, container: locationGroup.fields },
     );
     addInput(
       "longitude",
       "Longitude currently used (change to override)",
       settings.longitude ?? this._entry.effective_coordinates.longitude,
-      { min: -180, max: 180, required: false },
+      { min: -180, max: 180, required: false, container: locationGroup.fields },
     );
     addInput(
       "panel_tilt_degrees",
       "Panel tilt from horizontal (degrees)",
       settings.panel_tilt_degrees,
-      { min: 0, max: 90 },
+      { min: 0, max: 90, container: locationGroup.fields },
     );
+    fields.append(locationGroup.group);
 
+    const debitStrategyGroup = createSettingsGroup("Debit control strategy");
     const strategyLabel = document.createElement("label");
     strategyLabel.textContent = "Debit control strategy";
     const strategySelect = document.createElement("select");
@@ -1679,10 +1740,13 @@ class SolAssistant2Panel extends HTMLElement {
     }
     strategySelect.value = settings.algorithm.debit_strategy;
     strategyLabel.append(strategySelect);
-    fields.append(strategyLabel);
+    debitStrategyGroup.fields.append(strategyLabel);
+    fields.append(debitStrategyGroup.group);
 
     const entityPickers = new Map();
+    const powerUnitSelects = new Map();
     for (const [key, labelText, domain] of ENTITY_FIELDS) {
+      const sensorGroup = createSettingsGroup(labelText);
       const label = document.createElement("label");
       label.textContent = labelText;
       const picker = document.createElement("ha-entity-picker");
@@ -1691,24 +1755,95 @@ class SolAssistant2Panel extends HTMLElement {
       picker.includeDomains = [domain];
       picker.required = true;
       picker.disabled = this._loading;
+      let updateAutoOption = null;
       picker.addEventListener("value-changed", () => {
+        updateAutoOption?.();
         this._settingsDraft = readForm();
       });
       entityPickers.set(key, picker);
       label.append(picker);
-      (key === "state_of_charge" ? batteryFields : fields).append(label);
+      sensorGroup.fields.append(label);
+
+      if (key === "state_of_charge") {
+        addInput(
+          "state_of_charge_scale",
+          "Battery state-of-charge sensor scale",
+          settings.state_of_charge_scale,
+          { min: 0, container: sensorGroup.fields },
+        );
+      } else {
+        const unitLabel = document.createElement("label");
+        unitLabel.textContent = "Unit";
+        const unitSelect = document.createElement("select");
+        unitSelect.name = `power_units.${key}`;
+        unitSelect.disabled = this._loading;
+        let autoOption = null;
+        for (const [value, unitText] of POWER_UNITS) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = unitText;
+          if (value === "auto") {
+            autoOption = option;
+          }
+          unitSelect.append(option);
+        }
+        updateAutoOption = () => {
+          if (!autoOption) return;
+          const detected = this._detectPowerUnit(picker.value);
+          autoOption.textContent = detected
+            ? `Auto (detected: ${detected})`
+            : "Auto (unit not detected, assuming W)";
+        };
+        updateAutoOption();
+        unitSelect.value = settings.power_units[key] || "auto";
+        powerUnitSelects.set(key, unitSelect);
+        unitLabel.append(unitSelect);
+        sensorGroup.fields.append(unitLabel);
+      }
+
+      fields.append(sensorGroup.group);
     }
+    const batteryGroup = createSettingsGroup("Battery");
+    fields.append(batteryGroup.group);
+
+    const strategyFieldControls = [];
     for (const [key, labelText, min, max, step, required = true] of ALGORITHM_FIELDS) {
-      addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
+      const strategy = Object.entries(DEBIT_STRATEGY_FIELDS).find(
+        ([, keys]) => keys.has(key),
+      )?.[0] ?? null;
+      const container = strategy
+        ? debitStrategyGroup.fields
+        : BATTERY_FIELDS.has(key)
+          ? batteryGroup.fields
+          : LOCATION_FIELDS.has(key)
+            ? locationGroup.fields
+            : fields;
+      const control = addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
         min,
         max,
         step,
         required,
+        container,
       });
+      if (strategy) {
+        strategyFieldControls.push({ ...control, strategy, required });
+      }
     }
+    const updateDebitStrategyFields = () => {
+      const selectedStrategy = strategySelect.value;
+      for (const control of strategyFieldControls) {
+        const visible = control.strategy === selectedStrategy;
+        control.label.hidden = !visible;
+        control.input.required = control.required && visible;
+      }
+    };
+    strategySelect.addEventListener("change", updateDebitStrategyFields);
+    updateDebitStrategyFields();
 
     const readForm = () => ({
-      power_scale: form.elements.namedItem("power_scale").value,
+      power_units: Object.fromEntries(
+        POWER_SENSOR_KEYS.map((key) => [key, powerUnitSelects.get(key).value]),
+      ),
       state_of_charge_scale: form.elements.namedItem("state_of_charge_scale").value,
       override_duration_hours: form.elements.namedItem("override_duration_hours").value,
       latitude: coordinatesEdited || settings.latitude != null
@@ -1744,7 +1879,6 @@ class SolAssistant2Panel extends HTMLElement {
       const raw = readForm();
       const updated = {
         ...raw,
-        power_scale: Number(raw.power_scale),
         state_of_charge_scale: Number(raw.state_of_charge_scale),
         override_duration_hours: Number(raw.override_duration_hours),
         latitude: raw.latitude === null || raw.latitude === ""
