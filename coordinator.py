@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordina
 
 from .engine import AlgorithmConfig
 
+from .actuator import Actuator, HomeAssistantActuator, SimulatedActuator
 from .api import API, SensorData, SolInputData
 from .const import (
     FALLBACK_UPDATE_SECONDS,
@@ -77,10 +78,16 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
 
         # Initialise logic here
         options = dict(config_entry.options)
-        profiles = get_device_profiles(options)
+        self.profiles = get_device_profiles(options)
+        self.enabled: bool = bool(self.settings.get("enabled", True))
+        self.dry_run_mode: bool = bool(self.settings.get("dry_run_mode", False))
+        self.actuator: Actuator = (
+            SimulatedActuator() if self.dry_run_mode else HomeAssistantActuator(hass)
+        )
+        self.device_states: dict[str, dict] = {}
         self.api = API(
-            profiles,
-            get_device_overrides(options, profiles),
+            self.profiles,
+            get_device_overrides(options, self.profiles),
             AlgorithmConfig(**self.settings["algorithm"]),
         )
 
@@ -143,6 +150,23 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
         so entities can quickly look up their data.
         """
 
+        if not self.enabled:
+            last_updated = dt_util.now()
+            self.last_successful_update = last_updated
+            self.hass.bus.async_fire(
+                STATUS_UPDATE_EVENT,
+                {
+                    "entry_id": self.entry_id,
+                    "enabled": self.enabled,
+                    "enabled_profile_ids": self.data.enabled_profile_ids,
+                    "enabled_device_power_kw": self.data.enabled_device_power_kw,
+                    "dry_run_mode": self.dry_run_mode,
+                    "device_states": self.device_states,
+                    "last_updated": last_updated.isoformat(),
+                },
+            )
+            return self.data
+
         entities = self.settings["sensor_entities"]
         power_units = self.settings["power_units"]
         pLoadKw = self.getPowerSensorValueKw(
@@ -184,15 +208,24 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             prevSolarDebitKw=self.data.prevSolarDebitKw,
         )
 
+        previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
         self.data = self.api.calculateSensors(inputData)
+        self.device_states = await self.actuator.apply(
+            self.profiles,
+            self.data.enabled_profile_ids,
+            previous_enabled_profile_ids,
+        )
         last_updated = dt_util.now()
         self.last_successful_update = last_updated
         self.hass.bus.async_fire(
             STATUS_UPDATE_EVENT,
             {
                 "entry_id": self.entry_id,
+                "enabled": self.enabled,
                 "enabled_profile_ids": self.data.enabled_profile_ids,
                 "enabled_device_power_kw": self.data.enabled_device_power_kw,
+                "dry_run_mode": self.dry_run_mode,
+                "device_states": self.device_states,
                 "last_updated": last_updated.isoformat(),
             },
         )

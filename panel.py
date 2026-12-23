@@ -133,6 +133,9 @@ def websocket_get_config(
                 "device_overrides": overrides,
                 "enabled_profile_ids": coordinator.data.enabled_profile_ids,
                 "enabled_device_power_kw": coordinator.data.enabled_device_power_kw,
+                "enabled": coordinator.enabled,
+                "dry_run_mode": coordinator.dry_run_mode,
+                "device_states": coordinator.device_states,
                 "available": coordinator.last_update_success,
                 "last_updated": (
                     coordinator.last_successful_update.isoformat()

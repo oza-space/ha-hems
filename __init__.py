@@ -13,6 +13,8 @@ from .const import DOMAIN
 from .coordinator import SolAssistant2Coordinator
 from .device_config import (
     default_device_profiles,
+    get_device_profiles,
+    match_unbound_profiles,
     options_with_device_profiles,
 )
 from .panel import async_register_panel, async_remove_panel
@@ -35,13 +37,36 @@ async def async_setup_entry(
     """Set up Sol Assistant 2 Integration from a config entry."""
 
     if "devices" not in configEntry.options:
+        profiles = default_device_profiles()
+        try:
+            profiles, _ = match_unbound_profiles(
+                profiles, hass.states.async_entity_ids()
+            )
+        except Exception:  # noqa: BLE001 - migration matching must be non-fatal
+            pass
         hass.config_entries.async_update_entry(
             configEntry,
             options=options_with_device_profiles(
                 configEntry.options,
-                default_device_profiles(),
+                profiles,
             ),
         )
+    else:
+        try:
+            existing_profiles = get_device_profiles(configEntry.options)
+            matched_profiles, changed = match_unbound_profiles(
+                existing_profiles, hass.states.async_entity_ids()
+            )
+            if changed:
+                hass.config_entries.async_update_entry(
+                    configEntry,
+                    options=options_with_device_profiles(
+                        configEntry.options,
+                        matched_profiles,
+                    ),
+                )
+        except Exception:  # noqa: BLE001 - migration matching must be non-fatal
+            pass
 
     coordinator = SolAssistant2Coordinator(hass, configEntry)
 
