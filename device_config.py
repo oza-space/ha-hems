@@ -3,9 +3,21 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
+
+SUPPORTED_ENTITY_DOMAINS: tuple[str, ...] = (
+    "switch",
+    "input_boolean",
+    "automation",
+    "input_select",
+    "input_number",
+    "climate",
+)
+
+_ENTITY_ID_RE = re.compile(r"^([a-z_]+)\.([a-z0-9_]+)$")
 
 
 class DeviceProfile(TypedDict):
@@ -14,6 +26,8 @@ class DeviceProfile(TypedDict):
     profile_id: str
     device_group_id: str
     max_power_kw: float
+    entity_id: NotRequired[str | None]
+    mode_value: NotRequired[str | int | float | None]
 
 
 class ConsumerConfig(TypedDict):
@@ -283,15 +297,111 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
                 f"Device {profile_id} maximum power must be a number greater than zero."
             )
 
+        entity_id = item.get("entity_id")
+        if entity_id is not None:
+            if not isinstance(entity_id, str):
+                raise DeviceConfigurationError(
+                    f"Device {profile_id} entity_id must be a string or null."
+                )
+            entity_id = entity_id.strip()
+            if not entity_id:
+                entity_id = None
+            else:
+                match = _ENTITY_ID_RE.match(entity_id)
+                if match is None:
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} entity_id '{entity_id}' is not a valid entity ID."
+                    )
+                domain = match.group(1)
+                if domain not in SUPPORTED_ENTITY_DOMAINS:
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} domain '{domain}' is not supported. "
+                        f"Supported domains: {', '.join(SUPPORTED_ENTITY_DOMAINS)}."
+                    )
+
+        mode_value = item.get("mode_value")
+        if isinstance(mode_value, str):
+            mode_value = mode_value.strip()
+            if not mode_value:
+                mode_value = None
+        if mode_value is not None and isinstance(mode_value, bool):
+            raise DeviceConfigurationError(
+                f"Device {profile_id} mode_value must be a string or number."
+            )
+        if entity_id is not None:
+            domain = entity_id.split(".", 1)[0]
+            if domain == "input_number":
+                if mode_value is None:
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} bound to input_number requires a numeric mode_value."
+                    )
+                try:
+                    numeric_mode = float(mode_value)
+                except (TypeError, ValueError) as err:
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} mode_value for input_number must be numeric."
+                    ) from err
+                if not math.isfinite(numeric_mode):
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} mode_value must be finite."
+                    )
+                mode_value = numeric_mode
+            elif domain == "input_select":
+                if mode_value is None or not isinstance(mode_value, str) or not mode_value:
+                    raise DeviceConfigurationError(
+                        f"Device {profile_id} bound to input_select requires a non-empty option mode_value."
+                    )
+
         profiles.append(
             {
                 "profile_id": profile_id,
                 "device_group_id": device_group_id,
                 "max_power_kw": normalized_power,
+                "entity_id": entity_id,
+                "mode_value": mode_value,
             }
         )
 
     return profiles
+
+
+def match_unbound_profiles(
+    profiles: list[DeviceProfile],
+    existing_entity_ids: Iterable[str],
+) -> tuple[list[DeviceProfile], bool]:
+    """Best-effort migration matching for unbound profiles.
+
+    Never overwrites an explicitly configured entity_id. If a match is ambiguous
+    or missing, leaves entity_id as None.
+    """
+    candidates_by_object_id: dict[str, list[str]] = {}
+    for eid in existing_entity_ids:
+        match = _ENTITY_ID_RE.match(eid)
+        if match and match.group(1) in SUPPORTED_ENTITY_DOMAINS:
+            obj_id = match.group(2)
+            candidates_by_object_id.setdefault(obj_id, []).append(eid)
+
+    updated = False
+    result: list[DeviceProfile] = []
+    for profile in profiles:
+        if profile.get("entity_id"):
+            result.append(profile)
+            continue
+
+        pid_key = profile["profile_id"].lower()
+        group_key = profile["device_group_id"].lower()
+
+        matches = candidates_by_object_id.get(pid_key, [])
+        if not matches and group_key != pid_key:
+            matches = candidates_by_object_id.get(group_key, [])
+
+        if len(matches) == 1:
+            result.append({**profile, "entity_id": matches[0]})
+            updated = True
+        else:
+            result.append(profile)
+
+    return result, updated
 
 
 def profiles_to_consumer_config(

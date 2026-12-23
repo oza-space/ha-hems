@@ -146,6 +146,8 @@ SENSOR_TYPES: dict[str, SolAssistant2SensorEntityDescription] = {
         none_is_unavailable=True,
         add_to_update=lambda entity: ("weighted_debit_kwt", entity.argument),
     ),
+    # Legacy sensor kept temporarily for observability and existing automations.
+    # Prefer direct entity bindings on consumer profiles going forward.
     "enabled_devices": SolAssistant2SensorEntityDescription(
         key="enabled_devices",
         translation_key="enabled_devices",

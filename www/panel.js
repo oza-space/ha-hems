@@ -79,6 +79,14 @@ const ENTITY_FIELDS = [
   ["battery_discharging_power", "Battery discharging power", "sensor"],
   ["state_of_charge", "Battery state of charge", "sensor"],
 ];
+const SUPPORTED_ENTITY_DOMAINS = [
+  "switch",
+  "input_boolean",
+  "automation",
+  "input_select",
+  "input_number",
+  "climate",
+];
 const POWER_SENSOR_KEYS = ENTITY_FIELDS.map(([key]) => key).filter(
   (key) => key !== "state_of_charge",
 );
@@ -235,6 +243,15 @@ class SolAssistant2Panel extends HTMLElement {
           }
           entry.enabled_profile_ids = event.data.enabled_profile_ids;
           entry.enabled_device_power_kw = event.data.enabled_device_power_kw;
+          if ("enabled" in event.data) {
+            entry.enabled = event.data.enabled;
+          }
+          if ("dry_run_mode" in event.data) {
+            entry.dry_run_mode = event.data.dry_run_mode;
+          }
+          if ("device_states" in event.data) {
+            entry.device_states = event.data.device_states;
+          }
           entry.available = true;
           entry.last_updated = event.data.last_updated;
           if (this._activeTab === "devices") {
@@ -442,6 +459,22 @@ class SolAssistant2Panel extends HTMLElement {
   }
 
   _renderDevices(content) {
+    if (this._entry.enabled === false) {
+      content.append(
+        this._notice(
+          "Automation is disabled. Sol Assistant 2 is not calculating or controlling any devices.",
+          "error",
+        ),
+      );
+    }
+    if (this._entry.dry_run_mode) {
+      content.append(
+        this._notice(
+          "Dry-run mode is active. No real Home Assistant entities are being controlled; states shown below are simulated.",
+          "success",
+        ),
+      );
+    }
     content.append(this._statusCard());
     this._renderDeviceTable(content);
   }
@@ -452,11 +485,12 @@ class SolAssistant2Panel extends HTMLElement {
     const table = document.createElement("table");
     table.innerHTML = `
       <thead><tr>
-        <th>Priority</th><th>Profile ID</th>
-        <th>Power (kW)</th><th>Live state</th><th>Actions</th>
+        <th>Priority</th><th>Profile ID</th><th>Entity</th>
+        <th>Power (kW)</th><th>${this._entry.dry_run_mode ? "Simulated state" : "Live state"}</th><th>Actions</th>
       </tr></thead>`;
     const body = document.createElement("tbody");
     const enabled = new Set(this._entry.enabled_profile_ids || []);
+    const deviceStates = this._entry.device_states || {};
     this._entry.devices.forEach((profile, index) => {
       const row = document.createElement("tr");
       if (enabled.has(profile.profile_id)) {
@@ -473,14 +507,30 @@ class SolAssistant2Panel extends HTMLElement {
       profileId.append(profileLabel);
       row.append(profileId);
 
+      const entityCell = document.createElement("td");
+      if (profile.entity_id) {
+        entityCell.textContent =
+          profile.mode_value != null && profile.mode_value !== ""
+            ? `${profile.entity_id} (${profile.mode_value})`
+            : profile.entity_id;
+      } else {
+        entityCell.textContent = "Unbound";
+        entityCell.className = "muted";
+      }
+      row.append(entityCell);
+
       const power = document.createElement("td");
       power.textContent = String(profile.max_power_kw);
       row.append(power);
 
       const liveState = document.createElement("td");
-      liveState.textContent = enabled.has(profile.profile_id)
-        ? "Enabled"
-        : "Not enabled";
+      const simInfo = deviceStates[profile.profile_id];
+      const isEnabled = enabled.has(profile.profile_id);
+      if (this._entry.dry_run_mode || simInfo?.simulated) {
+        liveState.textContent = isEnabled ? "Enabled (simulated)" : "Not enabled (simulated)";
+      } else {
+        liveState.textContent = isEnabled ? "Enabled" : "Not enabled";
+      }
       row.append(liveState);
 
       const actions = document.createElement("td");
@@ -514,7 +564,7 @@ class SolAssistant2Panel extends HTMLElement {
       if (this._editingId === profile.profile_id && this._draft) {
         const formRow = document.createElement("tr");
         const formCell = document.createElement("td");
-        formCell.colSpan = 5;
+        formCell.colSpan = 6;
         formCell.append(this._renderForm());
         formRow.append(formCell);
         body.append(formRow);
@@ -1487,6 +1537,12 @@ class SolAssistant2Panel extends HTMLElement {
       <label>Maximum power (kW)
         <input name="max_power_kw" type="number" min="0" step="any" required>
       </label>
+      <label id="entity-binding-field">Entity (optional)
+        <ha-entity-picker id="profile-entity-picker"></ha-entity-picker>
+      </label>
+      <label id="mode-value-field">Mode value (for input_select / input_number / optional climate hvac_mode)
+        <input name="mode_value" type="text" autocomplete="off" placeholder="Optional">
+      </label>
       ${this._editingId !== null ? '<section class="manual-control" id="manual-control"></section>' : ""}
       <div class="form-actions">
         <button class="primary" type="submit" ${this._loading ? "disabled" : ""}>Save profile list</button>
@@ -1507,6 +1563,15 @@ class SolAssistant2Panel extends HTMLElement {
     groupName.required = draft.variable_power;
     form.querySelector('[name="variable_power"]').checked = draft.variable_power;
     form.querySelector('[name="max_power_kw"]').value = draft.max_power_kw;
+    const entityPicker = form.querySelector("#profile-entity-picker");
+    entityPicker.hass = this._hass;
+    entityPicker.includeDomains = SUPPORTED_ENTITY_DOMAINS;
+    entityPicker.value = draft.entity_id || "";
+    entityPicker.allowCustomEntity = false;
+    entityPicker.disabled = this._loading;
+    const modeValueInput = form.querySelector('[name="mode_value"]');
+    modeValueInput.value =
+      draft.mode_value == null ? "" : String(draft.mode_value);
 
     if (this._editingId !== null) {
       const profile = this._entry.devices.find(
@@ -1529,9 +1594,15 @@ class SolAssistant2Panel extends HTMLElement {
         device_group_id: groupName.value,
         variable_power: form.querySelector('[name="variable_power"]').checked,
         max_power_kw: form.querySelector('[name="max_power_kw"]').value,
+        entity_id: entityPicker.value || null,
+        mode_value: modeValueInput.value.trim() || null,
       };
     };
     form.addEventListener("input", updateDraft);
+    entityPicker.addEventListener("value-changed", (event) => {
+      entityPicker.value = event.detail.value || "";
+      updateDraft();
+    });
     form
       .querySelector('[name="variable_power"]')
       .addEventListener("change", (event) => {
@@ -1547,10 +1618,21 @@ class SolAssistant2Panel extends HTMLElement {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const variablePower = form.querySelector('[name="variable_power"]').checked;
+      const rawEntityId = (entityPicker.value || "").trim();
+      const rawModeValue = modeValueInput.value.trim();
+      let modeValue = rawModeValue ? rawModeValue : null;
+      if (rawEntityId.startsWith("input_number.") && modeValue !== null) {
+        const parsed = Number(modeValue);
+        if (Number.isFinite(parsed)) {
+          modeValue = parsed;
+        }
+      }
       const updated = {
         profile_id: profileId.value,
         device_group_id: variablePower ? groupName.value : profileId.value,
         max_power_kw: Number(form.querySelector('[name="max_power_kw"]').value),
+        entity_id: rawEntityId || null,
+        mode_value: modeValue,
       };
       const profiles = [...this._entry.devices];
       if (this._editingId === null) {
@@ -1649,6 +1731,24 @@ class SolAssistant2Panel extends HTMLElement {
   _statusCard() {
     const card = document.createElement("section");
     card.className = "card status";
+    const switchLabel = document.createElement("label");
+    switchLabel.className = "check";
+    const switchInput = document.createElement("input");
+    switchInput.type = "checkbox";
+    switchInput.id = "main-automation-switch";
+    switchInput.checked = this._entry.enabled !== false;
+    switchInput.disabled = this._loading;
+    switchInput.addEventListener("change", () => {
+      this._saveSettings({
+        ...this._entry.settings,
+        enabled: switchInput.checked,
+      });
+    });
+    switchLabel.append(
+      switchInput,
+      document.createTextNode("Automation enabled"),
+    );
+    card.append(switchLabel);
     const lastUpdated = this._entry.last_updated
       ? new Date(this._entry.last_updated).toLocaleString()
       : "Never";
@@ -1705,6 +1805,18 @@ class SolAssistant2Panel extends HTMLElement {
       settings.override_duration_hours,
       { min: 0 },
     );
+    const dryRunLabel = document.createElement("label");
+    dryRunLabel.className = "check";
+    const dryRunCheckbox = document.createElement("input");
+    dryRunCheckbox.name = "dry_run_mode";
+    dryRunCheckbox.type = "checkbox";
+    dryRunCheckbox.checked = Boolean(settings.dry_run_mode);
+    dryRunCheckbox.disabled = this._loading;
+    dryRunLabel.append(
+      dryRunCheckbox,
+      document.createTextNode("Live dry-run / simulation mode (never call real HA services)"),
+    );
+    fields.append(dryRunLabel);
     const locationGroup = createSettingsGroup("Location and panel tilt");
     addInput(
       "latitude",
@@ -1846,6 +1958,7 @@ class SolAssistant2Panel extends HTMLElement {
       ),
       state_of_charge_scale: form.elements.namedItem("state_of_charge_scale").value,
       override_duration_hours: form.elements.namedItem("override_duration_hours").value,
+      dry_run_mode: form.elements.namedItem("dry_run_mode").checked,
       latitude: coordinatesEdited || settings.latitude != null
         ? form.elements.namedItem("latitude").value
         : null,
@@ -1999,6 +2112,8 @@ class SolAssistant2Panel extends HTMLElement {
     this._editingId = profile.profile_id;
     this._draft = {
       ...profile,
+      entity_id: profile.entity_id ?? null,
+      mode_value: profile.mode_value ?? null,
       variable_power: profile.device_group_id !== profile.profile_id,
     };
     this._render();
