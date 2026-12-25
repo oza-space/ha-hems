@@ -32,7 +32,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
-    """My example coordinator."""
+    """Coordinator for Sol Assistant 2 updates."""
 
     data: SensorData
 
@@ -73,7 +73,7 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             hass.config.time_zone,
         )
         self.data = SensorData(
-            prevSolarDebitKw=config_entry.options.get("test", 0.0),
+            prevSolarDebitKw=0.0,
             enabled_devices="[]",
             battery_set_for_charging=True,
             solar_production_time=False,
@@ -81,8 +81,6 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             enabled_device_power_kw=0.0,
         )
         self.entry_id = config_entry.entry_id
-        self.boot_time: datetime | None = None
-        self._initial_update: bool = True
         self.last_successful_update: datetime | None = None
         self._warned_power_units: set[tuple[str, object]] = set()
 

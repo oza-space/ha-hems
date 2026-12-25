@@ -1,0 +1,191 @@
+"""Unit tests for integration settings validation, defaults, and merging."""
+
+from __future__ import annotations
+
+from datetime import UTC
+from pathlib import Path
+import sys
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+if "sol_assistant_2" not in sys.modules:
+    pkg = types.ModuleType("sol_assistant_2")
+    pkg.__path__ = [str(ROOT)]
+    sys.modules["sol_assistant_2"] = pkg
+
+from sol_assistant_2.settings import (
+    DEFAULT_POWER_UNITS,
+    DEFAULT_SENSOR_ENTITIES,
+    SettingsConfigurationError,
+    default_settings,
+    detect_power_scale,
+    get_settings,
+    options_with_settings,
+    resolve_coordinates,
+    validate_settings,
+)
+
+
+class TestDetectPowerScale(unittest.TestCase):
+    def test_recognized_units(self) -> None:
+        self.assertEqual(detect_power_scale("mW"), 0.000001)
+        self.assertEqual(detect_power_scale("W"), 0.001)
+        self.assertEqual(detect_power_scale(" w "), 0.001)
+        self.assertEqual(detect_power_scale("kW"), 1.0)
+        self.assertEqual(detect_power_scale("kw"), 1.0)
+        self.assertEqual(detect_power_scale("MW"), 1000.0)
+
+    def test_unrecognized_or_non_string_returns_none(self) -> None:
+        self.assertIsNone(detect_power_scale("VA"))
+        self.assertIsNone(detect_power_scale(None))
+        self.assertIsNone(detect_power_scale(100))
+
+
+class TestSettingsValidation(unittest.TestCase):
+    def test_default_settings_returns_fresh_copy(self) -> None:
+        first = default_settings()
+        second = default_settings()
+        first["sensor_entities"]["state_of_charge"] = "sensor.other"
+        first["power_units"]["load_consumption_power"] = "W"
+        self.assertEqual(
+            second["sensor_entities"]["state_of_charge"],
+            DEFAULT_SENSOR_ENTITIES["state_of_charge"],
+        )
+        self.assertEqual(
+            second["power_units"]["load_consumption_power"],
+            DEFAULT_POWER_UNITS["load_consumption_power"],
+        )
+
+    def test_get_settings_fills_defaults_when_missing(self) -> None:
+        loaded = get_settings({})
+        self.assertEqual(loaded, default_settings())
+
+    def test_validate_settings_rejects_non_mapping(self) -> None:
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(["invalid"])
+
+    def test_validate_settings_rejects_missing_required_fields_when_not_partial(
+        self,
+    ) -> None:
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings({"enabled": True}, partial=False)
+
+    def test_validate_settings_partial_fills_missing_fields(self) -> None:
+        result = validate_settings({"enabled": False}, partial=True)
+        self.assertFalse(result["enabled"])
+        self.assertEqual(result["sensor_entities"], DEFAULT_SENSOR_ENTITIES)
+
+    def test_validate_settings_rejects_invalid_power_unit(self) -> None:
+        settings = default_settings()
+        settings["power_units"]["load_consumption_power"] = "MW"
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+    def test_validate_settings_legacy_power_scale_migration(self) -> None:
+        settings = default_settings()
+        del settings["power_units"]
+        settings["power_scale"] = 0.001
+        validated = validate_settings(settings)
+        self.assertTrue(
+            all(unit == "W" for unit in validated["power_units"].values())
+        )
+
+    def test_validate_settings_rejects_non_positive_scales_and_duration(self) -> None:
+        for key in ("state_of_charge_scale", "override_duration_hours"):
+            settings = default_settings()
+            settings[key] = 0
+            with self.assertRaises(SettingsConfigurationError):
+                validate_settings(settings)
+
+    def test_validate_settings_rejects_invalid_booleans(self) -> None:
+        for key in ("enabled", "dry_run_mode"):
+            settings = default_settings()
+            settings[key] = "true"
+            with self.assertRaises(SettingsConfigurationError):
+                validate_settings(settings)
+
+    def test_validate_settings_panel_tilt_bounds(self) -> None:
+        settings = default_settings()
+        settings["panel_tilt_degrees"] = 91
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+    def test_validate_settings_requires_both_coordinates_or_neither(self) -> None:
+        settings = default_settings()
+        settings["latitude"] = 50.0
+        settings["longitude"] = None
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+    def test_validate_settings_strips_entity_ids_and_rejects_blank(self) -> None:
+        settings = default_settings()
+        settings["sensor_entities"]["state_of_charge"] = "  sensor.soc  "
+        self.assertEqual(
+            validate_settings(settings)["sensor_entities"]["state_of_charge"],
+            "sensor.soc",
+        )
+        settings["sensor_entities"]["state_of_charge"] = "   "
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+    def test_validate_settings_algorithm_validation(self) -> None:
+        settings = default_settings()
+        settings["algorithm"]["debit_strategy"] = "unknown"
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+        settings = default_settings()
+        settings["algorithm"]["debit_precision_digits"] = 2.5
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
+    def test_options_with_settings_preserves_other_options_and_drops_legacy_keys(
+        self,
+    ) -> None:
+        options = {
+            "other_key": "keep-me",
+            "settings": {
+                "sensor_entities": {
+                    **DEFAULT_SENSOR_ENTITIES,
+                    "sun": "sun.sun",
+                },
+            },
+        }
+        updated = options_with_settings(
+            options,
+            {
+                "enabled": False,
+                "sensor_entities": {"sun": "sun.legacy"},
+                "algorithm": {"solar_window_start_hours": 1.0, "debit_strategy": "pid"},
+            },
+        )
+        self.assertEqual(updated["other_key"], "keep-me")
+        self.assertFalse(updated["settings"]["enabled"])
+        self.assertNotIn("sun", updated["settings"]["sensor_entities"])
+        self.assertEqual(updated["settings"]["algorithm"]["debit_strategy"], "pid")
+        self.assertNotIn("solar_window_start_hours", updated["settings"]["algorithm"])
+
+
+class TestResolveCoordinates(unittest.TestCase):
+    def test_prefers_explicit_settings_coordinates(self) -> None:
+        settings = default_settings()
+        settings["latitude"] = 50.45
+        settings["longitude"] = 30.52
+        coords = resolve_coordinates(settings, 40.0, 20.0, UTC, "UTC")
+        self.assertEqual(coords, (50.45, 30.52))
+
+    def test_falls_back_to_home_coordinates(self) -> None:
+        settings = default_settings()
+        coords = resolve_coordinates(settings, 48.85, 2.35, UTC, "UTC")
+        self.assertEqual(coords, (48.85, 2.35))
+
+    def test_ignores_zero_zero_home_coordinates_and_estimates_from_tz(self) -> None:
+        settings = default_settings()
+        lat, lon = resolve_coordinates(settings, 0.0, 0.0, UTC, "Etc/UTC")
+        self.assertTrue(-90 <= lat <= 90)
+        self.assertTrue(-180 <= lon <= 180)
+
+
+if __name__ == "__main__":
+    unittest.main()

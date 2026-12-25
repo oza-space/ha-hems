@@ -155,26 +155,28 @@ class SimulatedActuator(Actuator):
         self.actions.clear()
 
         group_ids = {_get_group_id(g) for g in variable_groups} if variable_groups else set()
-        if variable_groups:
-            for group, prev_preset, active_preset in _resolve_group_transitions(
-                variable_groups, enabled_set, prev_set
-            ):
-                gid = _get_group_id(group)
-                target_preset = active_preset if active_preset is not None else (
-                    group["presets"][0] if prev_preset is not None and group.get("presets") else None
-                )
-                if target_preset is not None:
-                    for action_def in target_preset.get("actions", []):
-                        entity_id = action_def.get("target", {}).get("entity_id", "")
-                        self.actions.append(
-                            {
-                                "group_id": gid,
-                                "preset": target_preset["name"],
-                                "action": action_def.get("action", ""),
-                                "entity_id": entity_id,
-                                "data": dict(action_def.get("data", {})) if action_def.get("data") else {},
-                            }
-                        )
+        transitions = (
+            _resolve_group_transitions(variable_groups, enabled_set, prev_set)
+            if variable_groups
+            else []
+        )
+        for group, prev_preset, active_preset in transitions:
+            gid = _get_group_id(group)
+            target_preset = active_preset if active_preset is not None else (
+                group["presets"][0] if prev_preset is not None and group.get("presets") else None
+            )
+            if target_preset is not None:
+                for action_def in target_preset.get("actions", []):
+                    entity_id = action_def.get("target", {}).get("entity_id", "")
+                    self.actions.append(
+                        {
+                            "group_id": gid,
+                            "preset": target_preset["name"],
+                            "action": action_def.get("action", ""),
+                            "entity_id": entity_id,
+                            "data": dict(action_def.get("data", {})) if action_def.get("data") else {},
+                        }
+                    )
 
         legacy_profiles = [
             p
@@ -236,16 +238,13 @@ class SimulatedActuator(Actuator):
             }
             for profile in profiles
         }
-        if variable_groups:
-            for group, _prev_preset, active_preset in _resolve_group_transitions(
-                variable_groups, enabled_set, prev_set
-            ):
-                gid = _get_group_id(group)
-                self.states[gid] = {
-                    "enabled": active_preset is not None,
-                    "preset": active_preset["name"] if active_preset is not None else "off",
-                    "simulated": True,
-                }
+        for group, _prev_preset, active_preset in transitions:
+            gid = _get_group_id(group)
+            self.states[gid] = {
+                "enabled": active_preset is not None,
+                "preset": active_preset["name"] if active_preset is not None else "off",
+                "simulated": True,
+            }
         return self.states
 
 
@@ -364,108 +363,6 @@ class HomeAssistantActuator(Actuator):
 
         service_data: dict[str, Any] = {"entity_id": entity_id, **data}
         await self._call_service(domain, service, service_data, group_id)
-
-    async def _set_switch_state(
-        self, entity_id: str, turn_on: bool, group_id: str
-    ) -> None:
-        domain = entity_id.split(".", 1)[0]
-        state_obj = self._get_state(entity_id)
-        if state_obj is None:
-            return
-        desired = "on" if turn_on else "off"
-        if state_obj.state == desired:
-            return
-        service = "turn_on" if turn_on else "turn_off"
-        await self._call_service(domain, service, {"entity_id": entity_id}, group_id)
-
-    async def _set_entity_value(
-        self, entity_id: str, value: Any, group_id: str
-    ) -> None:
-        domain = entity_id.split(".", 1)[0]
-        state_obj = self._get_state(entity_id)
-        if state_obj is None:
-            return
-
-        if domain in ("switch", "input_boolean"):
-            if isinstance(value, bool):
-                desired = "on" if value else "off"
-            else:
-                desired = "on" if str(value).lower() in ("on", "true", "1") else "off"
-            if state_obj.state == desired:
-                return
-            await self._call_service(
-                domain,
-                "turn_on" if desired == "on" else "turn_off",
-                {"entity_id": entity_id},
-                group_id,
-            )
-        elif domain in ("number", "input_number"):
-            try:
-                target = float(value)
-            except (TypeError, ValueError):
-                _LOGGER.warning(
-                    "Invalid numeric value %r for %s (group %s); skipping.",
-                    value,
-                    entity_id,
-                    group_id,
-                )
-                return
-            try:
-                current = float(state_obj.state)
-            except (TypeError, ValueError):
-                current = None
-            if current is not None and current == target:
-                return
-            await self._call_service(
-                domain,
-                "set_value",
-                {"entity_id": entity_id, "value": target},
-                group_id,
-            )
-        elif domain in ("select", "input_select"):
-            option = str(value)
-            if state_obj.state == option:
-                return
-            await self._call_service(
-                domain,
-                "select_option",
-                {"entity_id": entity_id, "option": option},
-                group_id,
-            )
-        elif domain == "climate":
-            target_mode = str(value)
-            if state_obj.state == target_mode:
-                return
-            await self._call_service(
-                "climate",
-                "set_hvac_mode",
-                {"entity_id": entity_id, "hvac_mode": target_mode},
-                group_id,
-            )
-        elif domain in ("text", "input_text"):
-            text_val = str(value)
-            if state_obj.state == text_val:
-                return
-            await self._call_service(
-                domain,
-                "set_value",
-                {"entity_id": entity_id, "value": text_val},
-                group_id,
-            )
-        elif domain == "automation":
-            await self._call_service(
-                "automation",
-                "trigger",
-                {"entity_id": entity_id},
-                group_id,
-            )
-        else:
-            _LOGGER.warning(
-                "Unsupported dynamic entity domain '%s' for %s (group %s); skipping.",
-                domain,
-                entity_id,
-                group_id,
-            )
 
     def _get_state(self, entity_id: str) -> Any | None:
         state_obj = self._hass.states.get(entity_id)

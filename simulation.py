@@ -558,12 +558,7 @@ def _weather_multiplier(
     elif weather_profile == "cloudy":
         multiplier = 0.05 + 0.55 * cloud_variation**2
     else:
-        multiplier = (
-            0.4
-            - cloud(9.0, 0.8, 0.25)
-            - cloud(12.8, 1.1, 0.3)
-            - cloud(16.0, 0.75, 0.2)
-        )
+        raise ValueError(f"Unsupported weather profile: {weather_profile}.")
     return max(0.08, min(1.0, multiplier))
 
 
