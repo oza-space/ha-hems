@@ -2,7 +2,7 @@ export function renderPriorities(panel, content) {
   if (panel._entry.enabled === false) {
     content.append(
       panel._notice(
-        "Automation is disabled. Sol Assistant 2 is not calculating or controlling any devices.",
+        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
         "error",
       ),
     );

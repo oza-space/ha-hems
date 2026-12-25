@@ -1,4 +1,4 @@
-"""Config flow for Sol Assistant 2 integration."""
+"""Config flow for Home Energy Management System integration."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from .const import DOMAIN
 
 
-class SolAssistant2ConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Sol Assistant 2."""
+class HemsConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle a config flow for Home Energy Management System."""
 
     VERSION = 1
 
@@ -18,4 +18,4 @@ class SolAssistant2ConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Create the entry; all settings are managed in the panel."""
-        return self.async_create_entry(title="Sol Assistant 2", data={})
+        return self.async_create_entry(title="Home Energy Management System", data={})

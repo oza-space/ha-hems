@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define a unified, configurable **Variable Device Group** model for Sol Assistant 2 so both simple on/off devices and multi-state variable-power devices (such as an EV charger with charge limit and single-phase switches) are configured consistently in Home Assistant and prioritized cleanly in the allocation list.
+Define a unified, configurable **Variable Device Group** model for Home Energy Management System so both simple on/off devices and multi-state variable-power devices (such as an EV charger with charge limit and single-phase switches) are configured consistently in Home Assistant and prioritized cleanly in the allocation list.
 
 The allocation `engine/` remains completely HA-agnostic; all entity IDs and service calls live in the actuator layer.
 
@@ -121,7 +121,7 @@ Priority list can then order: `car_1`, `boiler_on`, `car_2`.
 
 ### 1. Dedicated YAML Configuration File
 
-Instead of storing device groups and priorities inside `.storage/core.config_entries` (`entry.options`), Sol Assistant 2 persists device configuration in a standalone YAML file in the Home Assistant configuration directory:
+Instead of storing device groups and priorities inside `.storage/core.config_entries` (`entry.options`), Home Energy Management System persists device configuration in a standalone YAML file in the Home Assistant configuration directory:
 
 ```
 <config_dir>/hems_devices.yaml

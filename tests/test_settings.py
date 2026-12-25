@@ -9,12 +9,12 @@ import types
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if "sol_assistant_2" not in sys.modules:
-    pkg = types.ModuleType("sol_assistant_2")
+if "hems" not in sys.modules:
+    pkg = types.ModuleType("hems")
     pkg.__path__ = [str(ROOT)]
-    sys.modules["sol_assistant_2"] = pkg
+    sys.modules["hems"] = pkg
 
-from sol_assistant_2.settings import (
+from hems.settings import (
     DEFAULT_POWER_UNITS,
     DEFAULT_SENSOR_ENTITIES,
     SettingsConfigurationError,

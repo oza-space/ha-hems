@@ -10,32 +10,32 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
-from .coordinator import SolAssistant2Coordinator
+from .coordinator import HemsCoordinator
 from .device_storage import async_load_or_migrate_device_config
 from .panel import async_register_panel, async_remove_panel
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = []
 
-type SolAssistant2ConfigEntry = ConfigEntry[SolAssistant2RuntimeData]
+type HemsConfigEntry = ConfigEntry[HemsRuntimeData]
 
 
 @dataclass
-class SolAssistant2RuntimeData:
+class HemsRuntimeData:
     """Class to hold your data."""
 
-    coordinator: SolAssistant2Coordinator
+    coordinator: HemsCoordinator
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, configEntry: SolAssistant2ConfigEntry
+    hass: HomeAssistant, configEntry: HemsConfigEntry
 ) -> bool:
-    """Set up Sol Assistant 2 Integration from a config entry."""
+    """Set up Home Energy Management System Integration from a config entry."""
 
     settings, devices, variable_groups, _warnings = await async_load_or_migrate_device_config(
         hass, configEntry
     )
 
-    coordinator = SolAssistant2Coordinator(
+    coordinator = HemsCoordinator(
         hass,
         configEntry,
         settings=settings,
@@ -46,7 +46,7 @@ async def async_setup_entry(
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_track_sources()
 
-    configEntry.runtime_data = SolAssistant2RuntimeData(coordinator)
+    configEntry.runtime_data = HemsRuntimeData(coordinator)
     configEntry.async_on_unload(
         configEntry.add_update_listener(_async_update_listener)
     )
@@ -61,7 +61,7 @@ async def async_setup_entry(
 
 
 async def _async_update_listener(
-    hass: HomeAssistant, config_entry: SolAssistant2ConfigEntry
+    hass: HomeAssistant, config_entry: HemsConfigEntry
 ) -> None:
     """Handle config options update."""
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
@@ -80,9 +80,9 @@ async def async_remove_config_entry_device(
 
 
 async def async_unload_entry(
-    hass: HomeAssistant, entry: SolAssistant2ConfigEntry
+    hass: HomeAssistant, entry: HemsConfigEntry
 ) -> bool:
-    """Unload Sol Assistant 2 config entry."""
+    """Unload Home Energy Management System config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.coordinator.async_shutdown()

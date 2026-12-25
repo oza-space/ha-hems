@@ -10,13 +10,13 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if "sol_assistant_2" not in sys.modules:
-    pkg = types.ModuleType("sol_assistant_2")
+if "hems" not in sys.modules:
+    pkg = types.ModuleType("hems")
     pkg.__path__ = [str(ROOT)]
-    sys.modules["sol_assistant_2"] = pkg
+    sys.modules["hems"] = pkg
 
-from sol_assistant_2.actuator import HomeAssistantActuator, SimulatedActuator
-from sol_assistant_2.device_config import (
+from hems.actuator import HomeAssistantActuator, SimulatedActuator
+from hems.device_config import (
     DeviceConfigurationError,
     format_preset_id,
     get_variable_groups,
@@ -26,7 +26,7 @@ from sol_assistant_2.device_config import (
     validate_device_profiles_against_groups,
     validate_variable_groups,
 )
-from sol_assistant_2.settings import validate_settings, default_settings
+from hems.settings import validate_settings, default_settings
 
 
 @dataclass
@@ -519,7 +519,7 @@ class TestVariableDeviceGroups(unittest.TestCase):
                 {"profile_id": "unknown_on", "device_group_id": "unknown", "max_power_kw": 1.0},
             ]
         )
-        with self.assertLogs("sol_assistant_2.device_config", level="WARNING"):
+        with self.assertLogs("hems.device_config", level="WARNING"):
             validate_device_profiles_against_groups(profiles, groups)
 
     def test_ha_actuator_variable_group_on_switch_off_order(self) -> None:

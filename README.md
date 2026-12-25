@@ -1,6 +1,6 @@
-# Sol Assistant 2
+# Home Energy Management System
 
-The integration adds a **Sol Assistant 2** panel to the Home Assistant
+The integration adds a **Home Energy Management System** panel to the Home Assistant
 sidebar. The panel is available to administrators and provides:
 
 - **Devices**: view, add, edit, remove, and reprioritize consumer power profiles,
@@ -82,9 +82,9 @@ sidebar. The panel is available to administrators and provides:
 
 Profiles are stored in the integration config entry options. Existing entries
 without a saved profile list continue to use the original active profile
-defaults. The profile ID is also emitted by the existing
-`sensor.sol_assistant_2_enabled_devices` entity and may be referenced by
-automations, so it cannot be edited after profile creation. Profiles sharing a
+defaults. The profile ID is tracked internally by the integration and may be
+referenced by automations or entity bindings, so it cannot be edited after
+profile creation. Profiles sharing a
 device group ID are treated as alternate power modes for the same appliance.
 In the profile editor, enable **Variable Power** to assign a shared group name;
 it defaults to the profile ID. When disabled, the profile ID is used as its

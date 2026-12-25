@@ -1,6 +1,6 @@
 {
-  "domain": "sol_assistant_2",
-  "name": "Sol Assistant 2",
+  "domain": "hems",
+  "name": "Home Energy Management System",
   "codeowners": [
     "@OZA"
   ],

@@ -295,7 +295,7 @@ async def async_load_or_migrate_device_config(
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Load settings and device config from YAML, or migrate from legacy entry.options.
 
-    If `hems_integration_config.yaml` already exists, it always takes precedence
+    If `hems_config.yaml` already exists, it always takes precedence
     (preserving configuration across integration reinstalls).
     Never raises on invalid or missing Home Assistant entities.
     """
@@ -356,7 +356,7 @@ async def async_load_or_migrate_device_config(
 
     try:
         await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
-        _LOGGER.info("Migrated Sol Assistant 2 configuration to %s", path)
+        _LOGGER.info("Migrated Home Energy Management System configuration to %s", path)
     except Exception as err:  # noqa: BLE001 - do not block startup on write failure
         _LOGGER.warning("Could not write migrated config to %s: %s", path, err)
 

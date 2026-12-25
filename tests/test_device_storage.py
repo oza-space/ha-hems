@@ -10,10 +10,10 @@ import types
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-if "sol_assistant_2" not in sys.modules:
-    pkg = types.ModuleType("sol_assistant_2")
+if "hems" not in sys.modules:
+    pkg = types.ModuleType("hems")
     pkg.__path__ = [str(ROOT)]
-    sys.modules["sol_assistant_2"] = pkg
+    sys.modules["hems"] = pkg
 
 if "homeassistant" not in sys.modules:
     ha_mod = types.ModuleType("homeassistant")
@@ -25,7 +25,7 @@ if "homeassistant" not in sys.modules:
     sys.modules["homeassistant.config_entries"] = ha_ce
     sys.modules["homeassistant.core"] = ha_core
 
-from sol_assistant_2.device_storage import (
+from hems.device_storage import (
     _flatten_debit_controllers,
     _load_yaml_sync,
     _nest_debit_controllers,
@@ -90,7 +90,7 @@ class TestDebitControllerNesting(unittest.TestCase):
 class TestYamlRoundTrip(unittest.TestCase):
     def test_save_and_load_yaml_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "hems_integration_config.yaml"
+            path = Path(tmpdir) / "hems_config.yaml"
             devices = [
                 {
                     "profile_id": "boiler",

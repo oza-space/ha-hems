@@ -1,4 +1,4 @@
-"""Home Assistant actuator adapter layer for Sol Assistant 2."""
+"""Home Assistant actuator adapter layer for Home Energy Management System."""
 
 from __future__ import annotations
 
