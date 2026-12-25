@@ -73,7 +73,7 @@ export function renderPriorities(panel, content) {
     group.className = "actions";
     const isOverrideOpen = panel._openOverrideId === profile.profile_id;
     const overrideBtn = panel._button(
-      "Override",
+      "Edit",
       () => {
         panel._openOverrideId = isOverrideOpen ? null : profile.profile_id;
         panel._render();
@@ -90,17 +90,6 @@ export function renderPriorities(panel, content) {
         "Down",
         () => panel._move(index, 1),
         index === panel._entry.devices.length - 1,
-      ),
-      panel._button(
-        "Remove",
-        () => {
-          const nextDevices = panel._entry.devices.filter((_, i) => i !== index);
-          panel._saveDevices(
-            nextDevices,
-            `${profile.profile_id} removed from priorities.`,
-          );
-        },
-        panel._loading,
       ),
     );
     actionsCell.append(group);
@@ -176,7 +165,20 @@ export function renderPriorities(panel, content) {
         () => applyOverride(false),
         panel._loading,
       );
-      menu.append(durationSelect, onBtn, offBtn);
+      const removeBtn = panel._button(
+        "Remove",
+        () => {
+          panel._openOverrideId = null;
+          const nextDevices = panel._entry.devices.filter((_, i) => i !== index);
+          panel._saveDevices(
+            nextDevices,
+            `${profile.profile_id} removed from priorities.`,
+          );
+        },
+        panel._loading,
+      );
+      removeBtn.style.marginLeft = "auto";
+      menu.append(durationSelect, onBtn, offBtn, removeBtn);
       subCell.append(menu);
       subRow.append(subCell);
       body.append(subRow);
