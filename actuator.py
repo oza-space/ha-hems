@@ -7,7 +7,15 @@ from collections.abc import Iterable, Mapping
 import logging
 from typing import Any
 
-from .device_config import SUPPORTED_ENTITY_DOMAINS, DeviceProfile
+from .device_config import (
+    SUPPORTED_ENTITY_DOMAINS,
+    DeviceAction,
+    DeviceProfile,
+    GroupPreset,
+    VariableDeviceGroup,
+    parse_composite_device_id,
+    parse_preset_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,11 +29,75 @@ class Actuator(ABC):
         profiles: list[DeviceProfile],
         enabled_profile_ids: Iterable[str],
         previous_enabled_profile_ids: Iterable[str],
+        variable_groups: list[VariableDeviceGroup] | None = None,
     ) -> dict[str, dict[str, Any]]:
         """Apply desired enabled/disabled states for all bound profiles.
 
         Returns a snapshot mapping profile_id -> simulated or applied state dict.
         """
+
+
+def _get_group_id(group: Mapping[str, Any]) -> str:
+    return str(group.get("deviceId") or group.get("id") or "")
+
+
+def _parse_group_profile_id(
+    pid: str, variable_groups: list[VariableDeviceGroup]
+) -> tuple[str, str] | None:
+    parsed = parse_preset_id(pid, variable_groups)
+    if parsed is not None:
+        return parsed
+    return parse_composite_device_id(pid)
+
+
+def _resolve_group_transitions(
+    variable_groups: list[VariableDeviceGroup],
+    enabled_profile_ids: set[str],
+    previous_enabled_profile_ids: set[str],
+) -> list[tuple[VariableDeviceGroup, GroupPreset | None, GroupPreset | None]]:
+    """For each group, return (group, previous_preset, active_preset)."""
+    groups_by_id = {_get_group_id(g): g for g in variable_groups}
+    active_by_group: dict[str, GroupPreset] = {}
+    prev_by_group: dict[str, GroupPreset] = {}
+
+    for pid in previous_enabled_profile_ids:
+        parsed = _parse_group_profile_id(pid, variable_groups)
+        if parsed is None:
+            continue
+        group_id, preset_name = parsed
+        group = groups_by_id.get(group_id)
+        if group is None:
+            continue
+        preset = next(
+            (p for p in group["presets"] if p["name"] == preset_name),
+            None,
+        )
+        if preset is not None:
+            prev_by_group[group_id] = preset
+
+    for pid in enabled_profile_ids:
+        parsed = _parse_group_profile_id(pid, variable_groups)
+        if parsed is None:
+            continue
+        group_id, preset_name = parsed
+        group = groups_by_id.get(group_id)
+        if group is None:
+            continue
+        preset = next(
+            (p for p in group["presets"] if p["name"] == preset_name),
+            None,
+        )
+        if preset is not None:
+            active_by_group[group_id] = preset
+
+    transitions: list[tuple[VariableDeviceGroup, GroupPreset | None, GroupPreset | None]] = []
+    for group in variable_groups:
+        gid = _get_group_id(group)
+        prev_preset = prev_by_group.get(gid)
+        active_preset = active_by_group.get(gid)
+        if prev_preset is not None or active_preset is not None:
+            transitions.append((group, prev_preset, active_preset))
+    return transitions
 
 
 def _build_transition_plan(
@@ -76,14 +148,47 @@ class SimulatedActuator(Actuator):
         profiles: list[DeviceProfile],
         enabled_profile_ids: Iterable[str],
         previous_enabled_profile_ids: Iterable[str],
+        variable_groups: list[VariableDeviceGroup] | None = None,
     ) -> dict[str, dict[str, Any]]:
         enabled_set = set(enabled_profile_ids)
         prev_set = set(previous_enabled_profile_ids)
+        self.actions.clear()
+
+        group_ids = {_get_group_id(g) for g in variable_groups} if variable_groups else set()
+        if variable_groups:
+            for group, prev_preset, active_preset in _resolve_group_transitions(
+                variable_groups, enabled_set, prev_set
+            ):
+                gid = _get_group_id(group)
+                target_preset = active_preset if active_preset is not None else (
+                    group["presets"][0] if prev_preset is not None and group.get("presets") else None
+                )
+                if target_preset is not None:
+                    for action_def in target_preset.get("actions", []):
+                        entity_id = action_def.get("target", {}).get("entity_id", "")
+                        self.actions.append(
+                            {
+                                "group_id": gid,
+                                "preset": target_preset["name"],
+                                "action": action_def.get("action", ""),
+                                "entity_id": entity_id,
+                                "data": dict(action_def.get("data", {})) if action_def.get("data") else {},
+                            }
+                        )
+
+        legacy_profiles = [
+            p
+            for p in profiles
+            if not (
+                variable_groups
+                and (parsed := _parse_group_profile_id(p["profile_id"], variable_groups)) is not None
+                and parsed[0] in group_ids
+            )
+        ]
         to_disable, to_enable = _build_transition_plan(
-            profiles, enabled_set, prev_set
+            legacy_profiles, enabled_set, prev_set
         )
 
-        self.actions.clear()
         for profile in to_disable:
             entity_id = profile["entity_id"]
             if not entity_id:
@@ -131,6 +236,16 @@ class SimulatedActuator(Actuator):
             }
             for profile in profiles
         }
+        if variable_groups:
+            for group, _prev_preset, active_preset in _resolve_group_transitions(
+                variable_groups, enabled_set, prev_set
+            ):
+                gid = _get_group_id(group)
+                self.states[gid] = {
+                    "enabled": active_preset is not None,
+                    "preset": active_preset["name"] if active_preset is not None else "off",
+                    "simulated": True,
+                }
         return self.states
 
 
@@ -145,11 +260,29 @@ class HomeAssistantActuator(Actuator):
         profiles: list[DeviceProfile],
         enabled_profile_ids: Iterable[str],
         previous_enabled_profile_ids: Iterable[str],
+        variable_groups: list[VariableDeviceGroup] | None = None,
     ) -> dict[str, dict[str, Any]]:
         enabled_set = set(enabled_profile_ids)
         prev_set = set(previous_enabled_profile_ids)
+        group_ids = {_get_group_id(g) for g in variable_groups} if variable_groups else set()
+
+        if variable_groups:
+            for group, prev_preset, active_preset in _resolve_group_transitions(
+                variable_groups, enabled_set, prev_set
+            ):
+                await self._apply_group_transition(group, prev_preset, active_preset)
+
+        legacy_profiles = [
+            p
+            for p in profiles
+            if not (
+                variable_groups
+                and (parsed := _parse_group_profile_id(p["profile_id"], variable_groups)) is not None
+                and parsed[0] in group_ids
+            )
+        ]
         to_disable, to_enable = _build_transition_plan(
-            profiles, enabled_set, prev_set
+            legacy_profiles, enabled_set, prev_set
         )
 
         # Apply disables first (only for entities not targeted by any active profile).
@@ -172,6 +305,169 @@ class HomeAssistantActuator(Actuator):
             }
             for profile in profiles
         }
+
+    async def _apply_group_transition(
+        self,
+        group: VariableDeviceGroup,
+        prev_preset: GroupPreset | None,
+        active_preset: GroupPreset | None,
+    ) -> None:
+        group_id = _get_group_id(group)
+        if active_preset is not None:
+            # Turning ON or switching active presets: execute only active preset actions in order.
+            for action_def in active_preset.get("actions", []):
+                await self._execute_device_action(action_def, group_id)
+        elif prev_preset is not None:
+            # Turning OFF: execute presets[0] ("off") actions in order.
+            presets = group.get("presets", [])
+            if presets:
+                for action_def in presets[0].get("actions", []):
+                    await self._execute_device_action(action_def, group_id)
+
+    async def _execute_device_action(
+        self, action_def: DeviceAction, group_id: str
+    ) -> None:
+        action_name = str(action_def.get("action") or "").strip()
+        target = action_def.get("target") or {}
+        entity_id = str(target.get("entity_id") or "").strip()
+        if "." not in action_name or not entity_id:
+            _LOGGER.warning(
+                "Invalid action definition %r for group %s; skipping.",
+                action_def,
+                group_id,
+            )
+            return
+
+        state_obj = self._get_state(entity_id)
+        if state_obj is None:
+            return
+
+        domain, service = action_name.split(".", 1)
+        data = dict(action_def.get("data") or {})
+
+        # Idempotency checks for common HA services.
+        if service == "turn_on" and state_obj.state == "on":
+            return
+        if service == "turn_off" and state_obj.state == "off":
+            return
+        if service == "set_value" and "value" in data:
+            try:
+                if float(state_obj.state) == float(data["value"]):
+                    return
+            except (TypeError, ValueError):
+                if str(state_obj.state) == str(data["value"]):
+                    return
+        if service == "select_option" and "option" in data:
+            if state_obj.state == str(data["option"]):
+                return
+        if service == "set_hvac_mode" and "hvac_mode" in data:
+            if state_obj.state == str(data["hvac_mode"]):
+                return
+
+        service_data: dict[str, Any] = {"entity_id": entity_id, **data}
+        await self._call_service(domain, service, service_data, group_id)
+
+    async def _set_switch_state(
+        self, entity_id: str, turn_on: bool, group_id: str
+    ) -> None:
+        domain = entity_id.split(".", 1)[0]
+        state_obj = self._get_state(entity_id)
+        if state_obj is None:
+            return
+        desired = "on" if turn_on else "off"
+        if state_obj.state == desired:
+            return
+        service = "turn_on" if turn_on else "turn_off"
+        await self._call_service(domain, service, {"entity_id": entity_id}, group_id)
+
+    async def _set_entity_value(
+        self, entity_id: str, value: Any, group_id: str
+    ) -> None:
+        domain = entity_id.split(".", 1)[0]
+        state_obj = self._get_state(entity_id)
+        if state_obj is None:
+            return
+
+        if domain in ("switch", "input_boolean"):
+            if isinstance(value, bool):
+                desired = "on" if value else "off"
+            else:
+                desired = "on" if str(value).lower() in ("on", "true", "1") else "off"
+            if state_obj.state == desired:
+                return
+            await self._call_service(
+                domain,
+                "turn_on" if desired == "on" else "turn_off",
+                {"entity_id": entity_id},
+                group_id,
+            )
+        elif domain in ("number", "input_number"):
+            try:
+                target = float(value)
+            except (TypeError, ValueError):
+                _LOGGER.warning(
+                    "Invalid numeric value %r for %s (group %s); skipping.",
+                    value,
+                    entity_id,
+                    group_id,
+                )
+                return
+            try:
+                current = float(state_obj.state)
+            except (TypeError, ValueError):
+                current = None
+            if current is not None and current == target:
+                return
+            await self._call_service(
+                domain,
+                "set_value",
+                {"entity_id": entity_id, "value": target},
+                group_id,
+            )
+        elif domain in ("select", "input_select"):
+            option = str(value)
+            if state_obj.state == option:
+                return
+            await self._call_service(
+                domain,
+                "select_option",
+                {"entity_id": entity_id, "option": option},
+                group_id,
+            )
+        elif domain == "climate":
+            target_mode = str(value)
+            if state_obj.state == target_mode:
+                return
+            await self._call_service(
+                "climate",
+                "set_hvac_mode",
+                {"entity_id": entity_id, "hvac_mode": target_mode},
+                group_id,
+            )
+        elif domain in ("text", "input_text"):
+            text_val = str(value)
+            if state_obj.state == text_val:
+                return
+            await self._call_service(
+                domain,
+                "set_value",
+                {"entity_id": entity_id, "value": text_val},
+                group_id,
+            )
+        elif domain == "automation":
+            await self._call_service(
+                "automation",
+                "trigger",
+                {"entity_id": entity_id},
+                group_id,
+            )
+        else:
+            _LOGGER.warning(
+                "Unsupported dynamic entity domain '%s' for %s (group %s); skipping.",
+                domain,
+                entity_id,
+                group_id,
+            )
 
     def _get_state(self, entity_id: str) -> Any | None:
         state_obj = self._hass.states.get(entity_id)

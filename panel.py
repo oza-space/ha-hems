@@ -24,9 +24,15 @@ from .coordinator import SolAssistant2Coordinator
 from .device_config import (
     DeviceConfigurationError,
     get_device_overrides,
-    get_device_profiles,
     options_with_device_override,
-    options_with_device_profiles,
+    validate_device_profiles,
+    validate_device_profiles_against_groups,
+    validate_variable_groups,
+)
+from .device_storage import (
+    async_save_device_config,
+    check_entity_health,
+    get_devices_yaml_path,
 )
 from .simulation import (
     WEATHER_PROFILES,
@@ -43,6 +49,7 @@ from .settings import (
 WS_GET_CONFIG = f"{DOMAIN}/get_config"
 WS_REFRESH_STATUS = f"{DOMAIN}/refresh_status"
 WS_SAVE_DEVICES = f"{DOMAIN}/save_devices"
+WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
 WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
 WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
 WS_SIMULATE = f"{DOMAIN}/simulate"
@@ -64,6 +71,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, websocket_get_config)
         websocket_api.async_register_command(hass, websocket_refresh_status)
         websocket_api.async_register_command(hass, websocket_save_devices)
+        websocket_api.async_register_command(hass, websocket_save_variable_groups)
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
         domain_data["commands_registered"] = True
@@ -73,7 +81,8 @@ async def async_register_panel(hass: HomeAssistant) -> None:
 
     if not domain_data.get("panel_registered"):
         panel_file = Path(__file__).parent / "www" / "panel.js"
-        panel_asset_hash = sha256(panel_file.read_bytes()).hexdigest()[:12]
+        panel_bytes = await hass.async_add_executor_job(panel_file.read_bytes)
+        panel_asset_hash = sha256(panel_bytes).hexdigest()[:12]
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=PANEL_URL_PATH,
@@ -113,9 +122,14 @@ def websocket_get_config(
         if config_entry is None:
             continue
         try:
-            devices = get_device_profiles(dict(config_entry.options))
-            overrides = get_device_overrides(dict(config_entry.options), devices)
+            devices = list(coordinator.profiles)
+            variable_groups = list(coordinator.variable_groups)
+            try:
+                overrides = get_device_overrides(dict(config_entry.options), devices)
+            except DeviceConfigurationError:
+                overrides = []
             settings = get_settings(dict(config_entry.options))
+            entity_warnings = check_entity_health(hass, devices, variable_groups)
         except (DeviceConfigurationError, SettingsConfigurationError) as err:
             connection.send_error(msg["id"], "invalid_config", str(err))
             return
@@ -125,6 +139,9 @@ def websocket_get_config(
                 "entry_id": entry_id,
                 "title": config_entry.title,
                 "devices": devices,
+                "variable_groups": variable_groups,
+                "entity_warnings": entity_warnings,
+                "devices_yaml_path": str(get_devices_yaml_path(hass)),
                 "settings": settings,
                 "effective_coordinates": {
                     "latitude": coordinator.latitude,
@@ -181,11 +198,11 @@ def websocket_refresh_status(
     }
 )
 @websocket_api.require_admin
-@callback
-def websocket_save_devices(
+@websocket_api.async_response
+async def websocket_save_devices(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Validate and save profile changes to a loaded config entry."""
+    """Validate and save profile changes to the standalone YAML file."""
     entry_id = msg.get("entry_id")
     raw_devices = msg.get("devices")
     if not isinstance(entry_id, str) or not isinstance(raw_devices, list):
@@ -194,7 +211,8 @@ def websocket_save_devices(
         )
         return
 
-    if entry_id not in _get_coordinators(hass):
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
         connection.send_error(
             msg["id"],
             "entry_not_loaded",
@@ -208,15 +226,66 @@ def websocket_save_devices(
         return
 
     try:
-        options = options_with_device_profiles(config_entry.options, raw_devices)
+        profiles = validate_device_profiles(raw_devices)
+        variable_groups = list(coordinator.variable_groups)
+        validate_device_profiles_against_groups(profiles, variable_groups)
     except DeviceConfigurationError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
 
-    hass.config_entries.async_update_entry(
-        config_entry,
-        options=options,
-    )
+    await async_save_device_config(hass, profiles, variable_groups)
+    coordinator.profiles = profiles
+    hass.async_create_task(coordinator.async_request_refresh())
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SAVE_VARIABLE_GROUPS,
+        probatio.Required("entry_id"): str,
+        probatio.Required("variable_groups"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_save_variable_groups(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Validate and save Variable Device Group changes to the standalone YAML file."""
+    entry_id = msg.get("entry_id")
+    raw_groups = msg.get("variable_groups")
+    if not isinstance(entry_id, str) or not isinstance(raw_groups, list):
+        connection.send_error(
+            msg["id"],
+            "invalid_format",
+            "An entry ID and variable_groups list are required.",
+        )
+        return
+
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    config_entry = hass.config_entries.async_get_entry(entry_id)
+    if config_entry is None:
+        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
+        return
+
+    try:
+        groups = validate_variable_groups(raw_groups)
+    except DeviceConfigurationError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+
+    profiles = list(coordinator.profiles)
+    await async_save_device_config(hass, profiles, groups)
+    coordinator.variable_groups = groups
+    hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
 
 
@@ -360,8 +429,7 @@ def websocket_simulate(
         return
 
     try:
-        options = dict(config_entry.options)
-        profiles = get_device_profiles(options)
+        profiles = list(coordinator.profiles)
         enabled_profile_ids = msg["enabled_profile_ids"]
         now = parse_simulation_datetime(
             msg["test_date"],
@@ -421,8 +489,7 @@ def websocket_simulate_day(
         return
 
     try:
-        options = dict(config_entry.options)
-        profiles = get_device_profiles(options)
+        profiles = list(coordinator.profiles)
         simulation_day = parse_simulation_datetime(
             msg["test_date"], 12, dt_util.get_default_time_zone()
         ).date()

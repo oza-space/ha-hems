@@ -11,12 +11,7 @@ from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
 from .coordinator import SolAssistant2Coordinator
-from .device_config import (
-    default_device_profiles,
-    get_device_profiles,
-    match_unbound_profiles,
-    options_with_device_profiles,
-)
+from .device_storage import async_load_or_migrate_device_config
 from .panel import async_register_panel, async_remove_panel
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
@@ -36,39 +31,16 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Sol Assistant 2 Integration from a config entry."""
 
-    if "devices" not in configEntry.options:
-        profiles = default_device_profiles()
-        try:
-            profiles, _ = match_unbound_profiles(
-                profiles, hass.states.async_entity_ids()
-            )
-        except Exception:  # noqa: BLE001 - migration matching must be non-fatal
-            pass
-        hass.config_entries.async_update_entry(
-            configEntry,
-            options=options_with_device_profiles(
-                configEntry.options,
-                profiles,
-            ),
-        )
-    else:
-        try:
-            existing_profiles = get_device_profiles(configEntry.options)
-            matched_profiles, changed = match_unbound_profiles(
-                existing_profiles, hass.states.async_entity_ids()
-            )
-            if changed:
-                hass.config_entries.async_update_entry(
-                    configEntry,
-                    options=options_with_device_profiles(
-                        configEntry.options,
-                        matched_profiles,
-                    ),
-                )
-        except Exception:  # noqa: BLE001 - migration matching must be non-fatal
-            pass
+    devices, variable_groups, _warnings = await async_load_or_migrate_device_config(
+        hass, configEntry
+    )
 
-    coordinator = SolAssistant2Coordinator(hass, configEntry)
+    coordinator = SolAssistant2Coordinator(
+        hass,
+        configEntry,
+        profiles=devices,
+        variable_groups=variable_groups,
+    )
 
     await coordinator.async_config_entry_first_refresh()
     coordinator.async_track_sources()
