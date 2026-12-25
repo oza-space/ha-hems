@@ -19,7 +19,7 @@ from .const import (
     STATUS_UPDATE_EVENT,
     UPDATE_COOLDOWN_SECONDS,
 )
-from .device_config import get_device_overrides, get_device_profiles
+from .device_config import get_device_overrides, get_device_profiles, get_variable_groups
 from .settings import (
     AUTO_POWER_UNIT,
     POWER_UNIT_SCALES,
@@ -36,7 +36,14 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
 
     data: SensorData
 
-    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config_entry: ConfigEntry,
+        *,
+        profiles: list[dict] | None = None,
+        variable_groups: list[dict] | None = None,
+    ) -> None:
         """Initialize the coordinator."""
         settings = get_settings(config_entry.options)
         super().__init__(
@@ -78,16 +85,28 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
 
         # Initialise logic here
         options = dict(config_entry.options)
-        self.profiles = get_device_profiles(options)
+        self.profiles = (
+            list(profiles) if profiles is not None else get_device_profiles(options)
+        )
+        self.variable_groups = (
+            list(variable_groups)
+            if variable_groups is not None
+            else get_variable_groups(options)
+        )
         self.enabled: bool = bool(self.settings.get("enabled", True))
         self.dry_run_mode: bool = bool(self.settings.get("dry_run_mode", False))
         self.actuator: Actuator = (
             SimulatedActuator() if self.dry_run_mode else HomeAssistantActuator(hass)
         )
         self.device_states: dict[str, dict] = {}
+        try:
+            device_overrides = get_device_overrides(options, self.profiles)
+        except Exception as err:  # noqa: BLE001 - stale overrides must not block startup
+            _LOGGER.warning("Ignoring invalid device_overrides on startup: %s", err)
+            device_overrides = []
         self.api = API(
             self.profiles,
-            get_device_overrides(options, self.profiles),
+            device_overrides,
             AlgorithmConfig(**self.settings["algorithm"]),
         )
 
@@ -214,6 +233,7 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             self.profiles,
             self.data.enabled_profile_ids,
             previous_enabled_profile_ids,
+            variable_groups=self.variable_groups,
         )
         last_updated = dt_util.now()
         self.last_successful_update = last_updated

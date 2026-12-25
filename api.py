@@ -65,13 +65,16 @@ class API:
         overrides: list[DeviceOverride] | None = None,
         config: AlgorithmConfig | None = None,
     ) -> None:
+        active_profiles = [
+            profile for profile in profiles if profile.get("enabled", True)
+        ]
         domain_profiles = [
             DomainDeviceProfile(
                 profile_id=profile["profile_id"],
                 device_group_id=profile["device_group_id"],
                 max_power_kw=profile["max_power_kw"],
             )
-            for profile in profiles
+            for profile in active_profiles
         ]
         domain_overrides = [
             DomainDeviceOverride(

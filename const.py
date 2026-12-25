@@ -11,3 +11,6 @@ STATUS_UPDATE_EVENT = f"{DOMAIN}_status_updated"
 PANEL_URL_PATH = DOMAIN
 PANEL_WEB_COMPONENT = "sol-assistant-2-panel"
 PANEL_STATIC_URL = f"/{DOMAIN}_static"
+
+DEVICES_CONFIG_FILENAME = "hems_devices.yaml"
+DEVICES_CONFIG_VERSION = 1

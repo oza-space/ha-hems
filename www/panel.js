@@ -103,6 +103,8 @@ class SolAssistant2Panel extends HTMLElement {
     this._error = "";
     this._loading = false;
     this._overrideHours = {};
+    this._overrideDurations = {};
+    this._openOverrideId = null;
     this._settingsDraft = null;
     this._activeTab = "devices";
     this._eventUnsubscribe = null;
@@ -254,7 +256,7 @@ class SolAssistant2Panel extends HTMLElement {
           }
           entry.available = true;
           entry.last_updated = event.data.last_updated;
-          if (this._activeTab === "devices") {
+          if (this._activeTab === "priorities" || this._activeTab === "devices") {
             this._render();
           }
         },
@@ -299,6 +301,8 @@ class SolAssistant2Panel extends HTMLElement {
         th { color: var(--secondary-text-color); font-weight: 500; }
         .override-hours { width: 100%; max-width: 160px; }
         .override-state { display: block; margin-bottom: 6px; color: var(--secondary-text-color); }
+        .override-submenu { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; background: var(--secondary-background-color); border-radius: 6px; }
+        .override-submenu select { min-width: 130px; }
         .manual-control { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--divider-color); }
         .manual-control h3 { margin: 0 0 6px; }
         .manual-control p { margin: 6px 0 12px; }
@@ -354,6 +358,7 @@ class SolAssistant2Panel extends HTMLElement {
           </div>
         </div>
         <nav class="tabs" aria-label="Sol Assistant 2 settings">
+          <button type="button" id="priorities-tab">Priorities</button>
           <button type="button" id="devices-tab">Devices</button>
           <button type="button" id="advanced-tab">Settings</button>
           <button type="button" id="dry-run-tab">Simulator</button>
@@ -386,16 +391,25 @@ class SolAssistant2Panel extends HTMLElement {
       this._draft = null;
       this._editingId = null;
       this._settingsDraft = null;
-      this._activeTab = "devices";
+      this._activeTab = "priorities";
       this._render();
     });
 
+    const prioritiesTab = root.querySelector("#priorities-tab");
     const devicesTab = root.querySelector("#devices-tab");
     const dryRunTab = root.querySelector("#dry-run-tab");
     const advancedTab = root.querySelector("#advanced-tab");
+    prioritiesTab.classList.toggle("active", this._activeTab === "priorities");
     devicesTab.classList.toggle("active", this._activeTab === "devices");
     dryRunTab.classList.toggle("active", this._activeTab === "dry-run");
     advancedTab.classList.toggle("active", this._activeTab === "advanced");
+    prioritiesTab.addEventListener("click", () => {
+      this._stopDaySimulationPlayback();
+      this._activeTab = "priorities";
+      this._draft = null;
+      this._editingId = null;
+      this._render();
+    });
     devicesTab.addEventListener("click", () => {
       this._stopDaySimulationPlayback();
       this._activeTab = "devices";
@@ -453,9 +467,250 @@ class SolAssistant2Panel extends HTMLElement {
       content.append(this._renderSettings());
     } else if (this._activeTab === "dry-run") {
       this._renderDryRun(content);
-    } else {
+    } else if (this._activeTab === "devices") {
       this._renderDevices(content);
+    } else {
+      this._renderPriorities(content);
     }
+  }
+
+  _renderPriorities(content) {
+    if (this._entry.enabled === false) {
+      content.append(
+        this._notice(
+          "Automation is disabled. Sol Assistant 2 is not calculating or controlling any devices.",
+          "error",
+        ),
+      );
+    }
+    if (this._entry.dry_run_mode) {
+      content.append(
+        this._notice(
+          "Dry-run mode is active. No real Home Assistant entities are being controlled; states shown below are simulated.",
+          "success",
+        ),
+      );
+    }
+    content.append(this._statusCard());
+
+    const card = document.createElement("section");
+    card.className = "card table-wrap";
+    const table = document.createElement("table");
+    table.innerHTML = `
+      <thead><tr>
+        <th>Priority</th><th>Preset</th><th>Actions</th>
+      </tr></thead>`;
+    const body = document.createElement("tbody");
+
+    const availablePresets = [];
+    const presetMeta = new Map();
+    for (const group of this._entry.variable_groups || []) {
+      const groupId = group.deviceId || group.id;
+      if (!groupId) continue;
+      for (const preset of (group.presets || []).slice(1)) {
+        if (preset.name === undefined || preset.name === null) continue;
+        const presetId = `${groupId}_${preset.name}`;
+        if (!availablePresets.includes(presetId)) {
+          availablePresets.push(presetId);
+          presetMeta.set(presetId, { max_power_kw: preset.max_power_kw, group_id: groupId });
+        }
+      }
+    }
+
+    (this._entry.devices || []).forEach((profile, index) => {
+      const row = document.createElement("tr");
+      const isPermEnabled = profile.enabled !== false;
+      if (!isPermEnabled) {
+        row.style.opacity = "0.55";
+      }
+
+      const priorityCell = document.createElement("td");
+      priorityCell.textContent = String(index + 1);
+      row.append(priorityCell);
+
+      const presetCell = document.createElement("td");
+      presetCell.textContent = profile.profile_id;
+      const rowWarnings = (this._entry.entity_warnings || []).filter(
+        (w) =>
+          w.profile_id === profile.profile_id ||
+          (w.group_id && profile.profile_id.startsWith(`${w.group_id}:`)),
+      );
+      if (rowWarnings.length > 0) {
+        const warnBadge = document.createElement("span");
+        warnBadge.textContent = " ⚠️";
+        warnBadge.title = rowWarnings.map((w) => w.message).join("\n");
+        warnBadge.style.cursor = "help";
+        presetCell.append(warnBadge);
+      }
+      row.append(presetCell);
+
+      const actionsCell = document.createElement("td");
+      const group = document.createElement("div");
+      group.className = "actions";
+      const isOverrideOpen = this._openOverrideId === profile.profile_id;
+      const overrideBtn = this._button(
+        "Override",
+        () => {
+          this._openOverrideId = isOverrideOpen ? null : profile.profile_id;
+          this._render();
+        },
+        this._loading,
+      );
+      if (isOverrideOpen) {
+        overrideBtn.classList.add("active");
+      }
+      group.append(
+        overrideBtn,
+        this._button("Up", () => this._move(index, -1), index === 0),
+        this._button(
+          "Down",
+          () => this._move(index, 1),
+          index === this._entry.devices.length - 1,
+        ),
+        this._button(
+          "Remove",
+          () => {
+            const nextDevices = this._entry.devices.filter((_, i) => i !== index);
+            this._saveDevices(
+              nextDevices,
+              `${profile.profile_id} removed from priorities.`,
+            );
+          },
+          this._loading,
+        ),
+      );
+      actionsCell.append(group);
+      row.append(actionsCell);
+      body.append(row);
+
+      if (isOverrideOpen) {
+        const subRow = document.createElement("tr");
+        const subCell = document.createElement("td");
+        subCell.colSpan = 3;
+        const menu = document.createElement("div");
+        menu.className = "override-submenu";
+
+        const durationSelect = document.createElement("select");
+        durationSelect.setAttribute(
+          "aria-label",
+          `Override duration for ${profile.profile_id}`,
+        );
+        const options = [
+          { value: "indefinite", label: "Indefinite" },
+          { value: "5", label: "5 min" },
+          { value: "10", label: "10 min" },
+          { value: "20", label: "20 min" },
+          { value: "30", label: "30 min" },
+          { value: "40", label: "40 min" },
+          { value: "50", label: "50 min" },
+        ];
+        for (let h = 1; h <= 24; h += 1) {
+          options.push({ value: String(h * 60), label: `${h}h` });
+        }
+        for (const optDef of options) {
+          const opt = document.createElement("option");
+          opt.value = optDef.value;
+          opt.textContent = optDef.label;
+          durationSelect.append(opt);
+        }
+        const currentDuration =
+          this._overrideDurations[profile.profile_id] ?? "30";
+        durationSelect.value = currentDuration;
+        durationSelect.disabled = this._loading;
+        durationSelect.addEventListener("change", () => {
+          this._overrideDurations[profile.profile_id] = durationSelect.value;
+        });
+
+        const applyOverride = (enable) => {
+          const val = durationSelect.value;
+          this._overrideDurations[profile.profile_id] = val;
+          this._openOverrideId = null;
+          if (val === "indefinite") {
+            const nextDevices = this._entry.devices.map((item, i) =>
+              i === index ? { ...item, enabled: enable } : item,
+            );
+            this._saveDevices(
+              nextDevices,
+              enable
+                ? `${profile.profile_id} enabled indefinitely.`
+                : `${profile.profile_id} disabled indefinitely.`,
+            );
+          } else {
+            const hours = Number(val) / 60;
+            this._setDeviceOverride(profile, enable, hours);
+          }
+        };
+
+        const enableBtn = this._button(
+          "Enable",
+          () => applyOverride(true),
+          this._loading,
+        );
+        const disableBtn = this._button(
+          "Disable",
+          () => applyOverride(false),
+          this._loading,
+        );
+        menu.append(durationSelect, enableBtn, disableBtn);
+        subCell.append(menu);
+        subRow.append(subCell);
+        body.append(subRow);
+      }
+    });
+
+    table.append(body);
+    card.append(table);
+
+    const usedIds = new Set((this._entry.devices || []).map((d) => d.profile_id));
+    const addablePresets = availablePresets.filter((id) => !usedIds.has(id));
+    const addBar = document.createElement("div");
+    addBar.className = "actions";
+    addBar.style.marginTop = "14px";
+    const addSelect = document.createElement("select");
+    addSelect.setAttribute("aria-label", "Preset to add");
+    for (const optionId of addablePresets) {
+      const opt = document.createElement("option");
+      opt.value = optionId;
+      opt.textContent = optionId;
+      addSelect.append(opt);
+    }
+    addSelect.disabled = this._loading || addablePresets.length === 0;
+    const addBtn = this._button(
+      "Add preset",
+      () => {
+        const presetId = addSelect.value;
+        if (!presetId) return;
+        const meta = presetMeta.get(presetId) || {};
+        const maxPower =
+          typeof meta.max_power_kw === "number" && meta.max_power_kw > 0
+            ? meta.max_power_kw
+            : 1.0;
+        const nextDevices = [
+          ...(this._entry.devices || []),
+          {
+            profile_id: presetId,
+            device_group_id: meta.group_id || presetId,
+            max_power_kw: maxPower,
+            entity_id: null,
+            mode_value: null,
+            enabled: true,
+          },
+        ];
+        this._saveDevices(nextDevices, `${presetId} added to priorities.`);
+      },
+      this._loading || addablePresets.length === 0,
+    );
+    addBtn.classList.add("primary");
+    addBar.append(addSelect, addBtn);
+    if (addablePresets.length === 0) {
+      const hint = document.createElement("span");
+      hint.className = "muted";
+      hint.textContent = "All presets are already in the priority list.";
+      addBar.append(hint);
+    }
+    card.append(addBar);
+
+    content.append(card);
   }
 
   _renderDevices(content) {
@@ -476,7 +731,336 @@ class SolAssistant2Panel extends HTMLElement {
       );
     }
     content.append(this._statusCard());
-    this._renderDeviceTable(content);
+    const entityWarnings = this._entry.entity_warnings || [];
+    if (entityWarnings.length > 0) {
+      content.append(
+        this._notice(
+          `⚠️ ${entityWarnings.length} broken or missing entity warning(s) detected in ${this._entry.devices_yaml_path || "hems_devices.yaml"}. Integration is still running; please review and fix the flagged items below.`,
+          "error",
+        ),
+      );
+    }
+    this._renderVariableGroups(content);
+  }
+
+  _renderVariableGroups(content) {
+    const groups = this._entry.variable_groups || [];
+    const card = document.createElement("section");
+    card.className = "card";
+    const header = document.createElement("h2");
+    header.textContent = "Device Groups";
+    card.append(header);
+
+    if (!this._expandedGroups) {
+      this._expandedGroups = new Set();
+    }
+    if (!this._expandedPresets) {
+      this._expandedPresets = new Set();
+    }
+
+    if (!groups.length) {
+      card.append(
+        this._notice(
+          "No device groups configured yet.",
+          "muted",
+        ),
+      );
+      content.append(card);
+      return;
+    }
+
+    groups.forEach((group, groupIndex) => {
+      const groupId = group.deviceId || group.id || `group_${groupIndex + 1}`;
+      const groupDetails = document.createElement("details");
+      groupDetails.open = this._expandedGroups.has(groupId);
+      groupDetails.style.marginBottom = "10px";
+      groupDetails.style.border = "1px solid var(--divider-color)";
+      groupDetails.style.borderRadius = "6px";
+      groupDetails.style.padding = "8px 12px";
+      groupDetails.addEventListener("toggle", () => {
+        if (groupDetails.open) {
+          this._expandedGroups.add(groupId);
+        } else {
+          this._expandedGroups.delete(groupId);
+        }
+      });
+
+      const groupSummary = document.createElement("summary");
+      groupSummary.style.cursor = "pointer";
+      groupSummary.style.fontWeight = "600";
+      const presetCount = (group.presets || []).length;
+      const groupWarnings = (this._entry.entity_warnings || []).filter(
+        (w) => w.group_id === groupId,
+      );
+      groupSummary.textContent = `${groupWarnings.length ? "⚠️ " : ""}${groupId} — ${presetCount} preset${presetCount === 1 ? "" : "s"}`;
+      if (groupWarnings.length) {
+        groupSummary.title = groupWarnings.map((w) => w.message).join("\n");
+      }
+      groupDetails.append(groupSummary);
+
+      if (groupWarnings.length) {
+        const warnNotice = this._notice(
+          groupWarnings.map((w) => `⚠️ ${w.message}`).join(" | "),
+          "error",
+        );
+        warnNotice.style.marginTop = "8px";
+        groupDetails.append(warnNotice);
+      }
+
+      const presetsWrap = document.createElement("div");
+      presetsWrap.style.marginTop = "10px";
+      presetsWrap.style.marginLeft = "12px";
+
+      (group.presets || []).forEach((preset, presetIndex) => {
+        const presetDisplayName = preset.name === "" ? "(default)" : preset.name;
+        const presetKey = `${groupId}:${preset.name}`;
+        const presetDetails = document.createElement("details");
+        presetDetails.open = this._expandedPresets.has(presetKey);
+        presetDetails.style.marginBottom = "8px";
+        presetDetails.style.border = "1px solid var(--divider-color)";
+        presetDetails.style.borderRadius = "6px";
+        presetDetails.style.padding = "6px 10px";
+        presetDetails.addEventListener("toggle", () => {
+          if (presetDetails.open) {
+            this._expandedPresets.add(presetKey);
+          } else {
+            this._expandedPresets.delete(presetKey);
+          }
+        });
+
+        const presetSummary = document.createElement("summary");
+        presetSummary.style.cursor = "pointer";
+        const powerSuffix =
+          preset.max_power_kw !== undefined && preset.max_power_kw !== null
+            ? ` — ${preset.max_power_kw} kW`
+            : "";
+        const actionCount = (preset.actions || []).length;
+        presetSummary.textContent = `${presetDisplayName}${powerSuffix} (${actionCount} action${actionCount === 1 ? "" : "s"})`;
+        presetDetails.append(presetSummary);
+
+        const editor = document.createElement("div");
+        editor.style.marginTop = "8px";
+        editor.style.display = "grid";
+        editor.style.gap = "8px";
+
+        const nameLabel = document.createElement("label");
+        nameLabel.textContent = "Preset name";
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.value = preset.name ?? "";
+        nameLabel.append(nameInput);
+        editor.append(nameLabel);
+
+        const powerLabel = document.createElement("label");
+        powerLabel.textContent = "Max power (kW)";
+        const powerInput = document.createElement("input");
+        powerInput.type = "number";
+        powerInput.step = "any";
+        powerInput.value =
+          preset.max_power_kw === undefined || preset.max_power_kw === null
+            ? ""
+            : String(preset.max_power_kw);
+        powerLabel.append(powerInput);
+        editor.append(powerLabel);
+
+        const actionsHeading = document.createElement("div");
+        actionsHeading.style.fontWeight = "600";
+        actionsHeading.style.marginTop = "4px";
+        actionsHeading.textContent = "Actions";
+        editor.append(actionsHeading);
+
+        const actionRows = [];
+        const actionsContainer = document.createElement("div");
+        actionsContainer.style.display = "grid";
+        actionsContainer.style.gap = "8px";
+
+        const renderActionRow = (actionObj = {}) => {
+          const row = document.createElement("div");
+          row.style.border = "1px solid var(--divider-color)";
+          row.style.borderRadius = "6px";
+          row.style.padding = "8px";
+          row.style.display = "grid";
+          row.style.gap = "6px";
+
+          const serviceLabel = document.createElement("label");
+          serviceLabel.textContent = "Action (service)";
+          const serviceInput = document.createElement("input");
+          serviceInput.type = "text";
+          serviceInput.placeholder = "e.g. switch.turn_on";
+          serviceInput.value = actionObj.action || "";
+          serviceLabel.append(serviceInput);
+          row.append(serviceLabel);
+
+          const entityLabel = document.createElement("label");
+          entityLabel.textContent = "Target entity_id";
+          const entityInput = document.createElement("input");
+          entityInput.type = "text";
+          entityInput.placeholder = "e.g. switch.evcharger";
+          entityInput.value = (actionObj.target && actionObj.target.entity_id) || "";
+          entityLabel.append(entityInput);
+          row.append(entityLabel);
+
+          const dataLabel = document.createElement("label");
+          dataLabel.textContent = "Data (JSON, optional)";
+          const dataInput = document.createElement("input");
+          dataInput.type = "text";
+          dataInput.placeholder = '{"value": 10}';
+          dataInput.value =
+            actionObj.data && Object.keys(actionObj.data).length
+              ? JSON.stringify(actionObj.data)
+              : "";
+          dataLabel.append(dataInput);
+          row.append(dataLabel);
+
+          const rowEntry = { row, serviceInput, entityInput, dataInput };
+          actionRows.push(rowEntry);
+
+          const removeActionBtn = this._button("Remove action", () => {
+            const idx = actionRows.indexOf(rowEntry);
+            if (idx !== -1) actionRows.splice(idx, 1);
+            row.remove();
+          });
+          row.append(removeActionBtn);
+
+          actionsContainer.append(row);
+        };
+
+        (preset.actions || []).forEach((actionObj) => renderActionRow(actionObj));
+        editor.append(actionsContainer);
+
+        const addActionBtn = this._button("Add action", () => {
+          renderActionRow({ action: "", target: { entity_id: "" } });
+        });
+        editor.append(addActionBtn);
+
+        const btnRow = document.createElement("div");
+        btnRow.className = "actions";
+        btnRow.append(
+          this._button(
+            "Save preset",
+            () => {
+              const nextActions = [];
+              for (const entry of actionRows) {
+                const actionName = entry.serviceInput.value.trim();
+                if (!actionName) continue;
+                const actionObj = {
+                  action: actionName,
+                  target: { entity_id: entry.entityInput.value.trim() },
+                };
+                const rawData = entry.dataInput.value.trim();
+                if (rawData) {
+                  try {
+                    const parsed = JSON.parse(rawData);
+                    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                      actionObj.data = parsed;
+                    }
+                  } catch {
+                    this._error = `Invalid JSON in action data for ${actionName}.`;
+                    this._render();
+                    return;
+                  }
+                }
+                nextActions.push(actionObj);
+              }
+              const nextName = nameInput.value.trim();
+              const nextPreset = {
+                name: nextName,
+                actions: nextActions,
+              };
+              const rawPower = powerInput.value.trim();
+              if (rawPower !== "") {
+                const num = Number(rawPower);
+                if (!Number.isNaN(num)) {
+                  nextPreset.max_power_kw = num;
+                }
+              }
+              const nextGroups = groups.map((g, gi) => {
+                if (gi !== groupIndex) return g;
+                return {
+                  ...g,
+                  deviceId: groupId,
+                  presets: (g.presets || []).map((p, pi) =>
+                    pi === presetIndex ? nextPreset : p,
+                  ),
+                };
+              });
+              this._expandedPresets.delete(presetKey);
+              this._expandedPresets.add(`${groupId}:${nextName}`);
+              this._saveVariableGroups(nextGroups, `Preset ${nextName || "(default)"} saved.`);
+            },
+            this._loading,
+          ),
+          this._button(
+            "Remove preset",
+            () => {
+              const nextGroups = groups.map((g, gi) => {
+                if (gi !== groupIndex) return g;
+                return {
+                  ...g,
+                  deviceId: groupId,
+                  presets: (g.presets || []).filter((_, pi) => pi !== presetIndex),
+                };
+              });
+              this._expandedPresets.delete(presetKey);
+              this._saveVariableGroups(nextGroups, `Preset ${presetDisplayName} removed.`);
+            },
+            this._loading,
+          ),
+        );
+        editor.append(btnRow);
+        presetDetails.append(editor);
+        presetsWrap.append(presetDetails);
+      });
+
+      const addBtn = this._button(
+        "Add preset",
+        () => {
+          const newName = `preset_${(group.presets || []).length + 1}`;
+          const nextGroups = groups.map((g, gi) => {
+            if (gi !== groupIndex) return g;
+            return {
+              ...g,
+              deviceId: groupId,
+              presets: [
+                ...(g.presets || []),
+                { name: newName, max_power_kw: 0, actions: [] },
+              ],
+            };
+          });
+          this._expandedGroups.add(groupId);
+          this._expandedPresets.add(`${groupId}:${newName}`);
+          this._saveVariableGroups(nextGroups, `Preset ${newName} added.`);
+        },
+        this._loading,
+      );
+      presetsWrap.append(addBtn);
+      groupDetails.append(presetsWrap);
+      card.append(groupDetails);
+    });
+
+    content.append(card);
+  }
+
+  async _saveVariableGroups(variableGroups, successMessage) {
+    if (!this._entry || !this._hass) return;
+    this._loading = true;
+    this._error = null;
+    this._message = null;
+    this._render();
+    try {
+      await this._hass.callWS({
+        type: "sol_assistant_2/save_variable_groups",
+        entry_id: this._entry.entry_id,
+        variable_groups: variableGroups,
+      });
+      this._entry = { ...this._entry, variable_groups: variableGroups };
+      this._message = successMessage;
+    } catch (err) {
+      this._error = err?.message || "Failed to save variable device groups.";
+    } finally {
+      this._loading = false;
+      this._render();
+    }
   }
 
   _renderDeviceTable(content) {
@@ -1097,6 +1681,18 @@ class SolAssistant2Panel extends HTMLElement {
         });
       }
     }
+    const presetMetaMap = new Map();
+    for (const group of this._entry.variable_groups || []) {
+      const groupId = group.deviceId || group.id;
+      if (!groupId) continue;
+      for (const preset of group.presets || []) {
+        if (preset.name === undefined || preset.name === null) continue;
+        presetMetaMap.set(`${groupId}_${preset.name}`, {
+          groupId,
+          maxPowerKw: preset.max_power_kw,
+        });
+      }
+    }
     const enabled = new Set(
       activeDaySample?.enabled_profile_ids ?? result.enabled_profile_ids,
     );
@@ -1104,11 +1700,20 @@ class SolAssistant2Panel extends HTMLElement {
       const row = body.rows[index];
       const isEnabled = enabled.has(profile.profile_id);
       row.className = isEnabled ? "simulated-enabled-row" : "";
+      const presetMeta = presetMetaMap.get(profile.profile_id);
+      const groupLabel =
+        profile.device_group_id && profile.device_group_id !== profile.profile_id
+          ? profile.device_group_id
+          : presetMeta?.groupId || profile.device_group_id;
+      const powerKw =
+        presetMeta?.maxPowerKw !== undefined && presetMeta?.maxPowerKw !== null
+          ? presetMeta.maxPowerKw
+          : profile.max_power_kw;
       const cells = [
         String(index + 1),
         profile.profile_id,
-        profile.device_group_id,
-        `${profile.max_power_kw} kW`,
+        groupLabel,
+        `${powerKw} kW`,
         isEnabled ? "Enabled" : "Not selected",
       ];
       cells.forEach((text, cellIndex) => {
@@ -2048,7 +2653,11 @@ class SolAssistant2Panel extends HTMLElement {
     );
   }
 
-  async _save(profiles) {
+  async _saveDevices(profiles, successMessage = "Device profiles saved.") {
+    return this._save(profiles, successMessage);
+  }
+
+  async _save(profiles, successMessage = "Device profiles saved.") {
     this._error = "";
     this._message = "";
     this._loading = true;
@@ -2061,7 +2670,7 @@ class SolAssistant2Panel extends HTMLElement {
       });
       this._draft = null;
       this._editingId = null;
-      this._message = "Device profiles saved.";
+      this._message = successMessage;
       this._loading = false;
       await this._load();
     } catch (error) {

@@ -18,8 +18,13 @@ if "sol_assistant_2" not in sys.modules:
 from sol_assistant_2.actuator import HomeAssistantActuator, SimulatedActuator
 from sol_assistant_2.device_config import (
     DeviceConfigurationError,
+    format_composite_device_id,
+    get_variable_groups,
     match_unbound_profiles,
+    parse_composite_device_id,
     validate_device_profiles,
+    validate_device_profiles_against_groups,
+    validate_variable_groups,
 )
 from sol_assistant_2.settings import validate_settings, default_settings
 
@@ -376,6 +381,174 @@ class TestActuator(unittest.TestCase):
                 )
             ],
         )
+
+
+def _ev_charger_group() -> dict:
+    return {
+        "id": "car",
+        "switch_entity_id": "switch.ev_charger",
+        "dynamic_entities": [
+            {"name": "power_setting", "entity_id": "number.ev_charger_current"},
+            {"name": "charge_limit", "entity_id": "number.ev_charger_charge_limit"},
+            {"name": "single_phase", "entity_id": "switch.ev_charger_single_phase"},
+        ],
+        "presets": [
+            {
+                "name": "car1",
+                "values": {"power_setting": 6, "charge_limit": 80, "single_phase": "on"},
+            },
+            {
+                "name": "car2",
+                "values": {"power_setting": 16, "charge_limit": 80, "single_phase": "off"},
+            },
+        ],
+    }
+
+
+class TestVariableDeviceGroups(unittest.TestCase):
+    def test_composite_id_roundtrip(self) -> None:
+        cid = format_composite_device_id("car", "car1")
+        self.assertEqual(cid, "car:car1")
+        self.assertEqual(parse_composite_device_id(cid), ("car", "car1"))
+        self.assertIsNone(parse_composite_device_id("boiler"))
+
+    def test_legacy_config_returns_empty_groups(self) -> None:
+        self.assertEqual(get_variable_groups({}), [])
+
+    def test_validate_ev_charger_group(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["id"], "car")
+        self.assertEqual(len(groups[0]["dynamic_entities"]), 3)
+        self.assertEqual(len(groups[0]["presets"]), 2)
+
+    def test_validate_single_preset_group_without_presets_list(self) -> None:
+        groups = validate_variable_groups(
+            [
+                {
+                    "id": "boiler",
+                    "switch_entity_id": "switch.boiler",
+                    "max_power_kw": 2.2,
+                }
+            ]
+        )
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["id"], "boiler")
+        self.assertEqual(len(groups[0]["presets"]), 1)
+        self.assertEqual(groups[0]["presets"][0]["name"], "boiler")
+        self.assertEqual(groups[0]["presets"][0]["max_power_kw"], 2.2)
+
+    def test_reject_duplicate_group_id(self) -> None:
+        with self.assertRaises(DeviceConfigurationError):
+            validate_variable_groups([_ev_charger_group(), _ev_charger_group()])
+
+    def test_reject_missing_switch_entity_id(self) -> None:
+        group = _ev_charger_group()
+        group["switch_entity_id"] = ""
+        with self.assertRaises(DeviceConfigurationError):
+            validate_variable_groups([group])
+
+    def test_reject_duplicate_entity_or_preset_name(self) -> None:
+        group = _ev_charger_group()
+        group["dynamic_entities"].append(
+            {"name": "power_setting", "entity_id": "number.other"}
+        )
+        with self.assertRaises(DeviceConfigurationError):
+            validate_variable_groups([group])
+
+        group2 = _ev_charger_group()
+        group2["presets"].append({"name": "car1", "values": {}})
+        with self.assertRaises(DeviceConfigurationError):
+            validate_variable_groups([group2])
+
+    def test_missing_group_or_preset_warns_without_raising(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [
+                {"profile_id": "car:missing", "device_group_id": "car", "max_power_kw": 1.0},
+                {"profile_id": "unknown:on", "device_group_id": "unknown", "max_power_kw": 1.0},
+            ]
+        )
+        with self.assertLogs("sol_assistant_2.device_config", level="WARNING"):
+            validate_device_profiles_against_groups(profiles, groups)
+
+    def test_ha_actuator_variable_group_on_switch_off_order(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [
+                {"profile_id": "car:car1", "device_group_id": "car", "max_power_kw": 1.4},
+                {"profile_id": "car:car2", "device_group_id": "car", "max_power_kw": 11.0},
+            ]
+        )
+        hass = FakeHass(
+            {
+                "switch.ev_charger": "off",
+                "number.ev_charger_current": "0",
+                "number.ev_charger_charge_limit": "50",
+                "switch.ev_charger_single_phase": "off",
+            }
+        )
+        actuator = HomeAssistantActuator(hass)
+
+        # 1. Turn ON: dynamic entities first, then switch on.
+        asyncio.run(actuator.apply(profiles, ["car:car1"], [], variable_groups=groups))
+        self.assertEqual(
+            hass.services.calls,
+            [
+                ("number", "set_value", {"entity_id": "number.ev_charger_current", "value": 6.0}),
+                ("number", "set_value", {"entity_id": "number.ev_charger_charge_limit", "value": 80.0}),
+                ("switch", "turn_on", {"entity_id": "switch.ev_charger_single_phase"}),
+                ("switch", "turn_on", {"entity_id": "switch.ev_charger"}),
+            ],
+        )
+
+        # Update fake states to reflect car1 being active.
+        hass.states.set("switch.ev_charger", "on")
+        hass.states.set("number.ev_charger_current", "6")
+        hass.states.set("number.ev_charger_charge_limit", "80")
+        hass.states.set("switch.ev_charger_single_phase", "on")
+        hass.services.calls.clear()
+
+        # 2. Switch active presets: keep switch on, update only changed entities.
+        asyncio.run(
+            actuator.apply(profiles, ["car:car2"], ["car:car1"], variable_groups=groups)
+        )
+        self.assertEqual(
+            hass.services.calls,
+            [
+                ("number", "set_value", {"entity_id": "number.ev_charger_current", "value": 16.0}),
+                ("switch", "turn_off", {"entity_id": "switch.ev_charger_single_phase"}),
+            ],
+        )
+
+        # Update fake states to reflect car2 being active.
+        hass.states.set("number.ev_charger_current", "16")
+        hass.states.set("switch.ev_charger_single_phase", "off")
+        hass.services.calls.clear()
+
+        # 3. Turn OFF: turn switch off.
+        asyncio.run(actuator.apply(profiles, [], ["car:car2"], variable_groups=groups))
+        self.assertEqual(
+            hass.services.calls,
+            [
+                ("switch", "turn_off", {"entity_id": "switch.ev_charger"}),
+            ],
+        )
+
+    def test_simulated_actuator_tracks_variable_group_entities(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [{"profile_id": "car:car1", "device_group_id": "car", "max_power_kw": 1.4}]
+        )
+        actuator = SimulatedActuator()
+        states = asyncio.run(
+            actuator.apply(profiles, ["car:car1"], [], variable_groups=groups)
+        )
+        self.assertTrue(states["car"]["enabled"])
+        self.assertEqual(states["car"]["preset"], "car1")
+        self.assertEqual(states["car"]["entities"]["switch.ev_charger"], "on")
+        self.assertEqual(states["car"]["entities"]["number.ev_charger_current"], 6)
+        self.assertEqual(actuator.actions[-1]["action"], "turn_on")
 
 
 if __name__ == "__main__":
