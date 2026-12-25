@@ -531,7 +531,7 @@ async def websocket_apply_device_action(
         probatio.Required("entry_id"): str,
         probatio.Required("enabled_profile_ids"): list,
         probatio.Required("solar_production_kw"): vol.Any(int, float),
-        probatio.Required("extra_load_kw"): vol.Any(int, float),
+        probatio.Optional("extra_load_kw", default=0.0): vol.Any(int, float),
         probatio.Required("battery_soc_percent"): vol.Any(int, float),
         probatio.Required("test_date"): str,
         probatio.Required("test_time_hours"): vol.Any(int, float),
@@ -596,7 +596,7 @@ def websocket_simulate(
         probatio.Required("test_date"): str,
         probatio.Required("weather_profile"): str,
         probatio.Required("battery_soc_percent"): vol.Any(int, float),
-        probatio.Required("extra_load_kw"): vol.Any(int, float),
+        probatio.Optional("extra_load_kw", default=0.0): vol.Any(int, float),
     }
 )
 @websocket_api.require_admin

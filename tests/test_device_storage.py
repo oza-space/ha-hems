@@ -212,6 +212,33 @@ class TestCheckEntityHealth(unittest.TestCase):
         self.assertIn("empty_actions", codes)
         self.assertIn("missing_entity", codes)
 
+    def test_normalize_device_resolves_power_from_preset(self) -> None:
+        groups = [
+            {
+                "deviceId": "car",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "1", "max_power_kw": 1.4, "actions": []},
+                    {"name": "2", "max_power_kw": 1.62, "actions": []},
+                ],
+            }
+        ]
+        # Missing max_power_kw in priority should resolve from preset
+        dev1 = _normalize_device_lenient(
+            {"profile_id": "car_1", "device_group_id": "car"},
+            0,
+            variable_groups=groups,
+        )
+        self.assertEqual(dev1["max_power_kw"], 1.4)
+
+        # Stale default max_power_kw (1.0) in priority should use preset value (1.62)
+        dev2 = _normalize_device_lenient(
+            {"profile_id": "car_2", "device_group_id": "car", "max_power_kw": 1.0},
+            1,
+            variable_groups=groups,
+        )
+        self.assertEqual(dev2["max_power_kw"], 1.62)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -192,7 +192,41 @@ def _save_yaml_sync(
     os.replace(tmp_path, path)
 
 
-def _normalize_device_lenient(item: dict[str, Any], index: int) -> dict[str, Any]:
+def _resolve_preset_max_power_kw(
+    profile_id: str,
+    variable_groups: list[dict[str, Any]] | None,
+) -> float | None:
+    """Look up max_power_kw from the matching preset in variable_groups."""
+    if not variable_groups:
+        return None
+    parsed = parse_preset_id(profile_id, variable_groups)
+    if parsed is None:
+        parsed = parse_composite_device_id(profile_id)
+    if parsed is None:
+        return None
+    group_id, preset_name = parsed
+    for group in variable_groups:
+        gid = str(group.get("deviceId") or group.get("id") or "").strip()
+        if gid != group_id:
+            continue
+        for preset in group.get("presets", []):
+            if str(preset.get("name") or "").strip() == preset_name:
+                raw_power = preset.get("max_power_kw")
+                if raw_power is None:
+                    return None
+                try:
+                    value = float(raw_power)
+                    return value if value > 0 else None
+                except (TypeError, ValueError):
+                    return None
+    return None
+
+
+def _normalize_device_lenient(
+    item: dict[str, Any],
+    index: int,
+    variable_groups: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Normalize a device profile entry without dropping or crashing on bad entities."""
     profile_id = str(item.get("profile_id") or f"unknown_{index + 1}").strip()
     raw_group_id = item.get("device_group_id")
@@ -201,13 +235,17 @@ def _normalize_device_lenient(item: dict[str, Any], index: int) -> dict[str, Any
     else:
         parsed = parse_composite_device_id(profile_id)
         group_id = parsed[0] if parsed is not None else profile_id
-    raw_power = item.get("max_power_kw", 1.0)
-    try:
-        max_power_kw = float(raw_power)
-        if max_power_kw <= 0:
+    preset_power_kw = _resolve_preset_max_power_kw(profile_id, variable_groups)
+    if preset_power_kw is not None:
+        max_power_kw = preset_power_kw
+    else:
+        raw_power = item.get("max_power_kw", 1.0)
+        try:
+            max_power_kw = float(raw_power)
+            if max_power_kw <= 0:
+                max_power_kw = 1.0
+        except (TypeError, ValueError):
             max_power_kw = 1.0
-    except (TypeError, ValueError):
-        max_power_kw = 1.0
 
     entity_id = item.get("entity_id")
     if isinstance(entity_id, str):
@@ -305,9 +343,12 @@ async def async_load_or_migrate_device_config(
         raw_settings, raw_devices, raw_groups, file_warnings = await hass.async_add_executor_job(
             _load_yaml_sync, path
         )
-        devices = [_normalize_device_lenient(d, i) for i, d in enumerate(raw_devices)]
         variable_groups = [
             _normalize_group_lenient(g, i) for i, g in enumerate(raw_groups)
+        ]
+        devices = [
+            _normalize_device_lenient(d, i, variable_groups=variable_groups)
+            for i, d in enumerate(raw_devices)
         ]
         if raw_settings is not None:
             try:
