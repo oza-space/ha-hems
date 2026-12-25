@@ -386,7 +386,14 @@ async def websocket_save_settings(
         new_settings,
     )
     coordinator.settings = new_settings
-    hass.async_create_task(hass.config_entries.async_reload(entry_id))
+
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    domain_data["reloading"] = True
+    try:
+        await hass.config_entries.async_reload(entry_id)
+    finally:
+        domain_data["reloading"] = False
+
     connection.send_result(msg["id"], {})
 
 
