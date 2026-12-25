@@ -18,4 +18,4 @@ class SolAssistant2ConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Create the entry; all settings are managed in the panel."""
-        return self.async_create_entry(title="SolAssistant2", data={})
+        return self.async_create_entry(title="Sol Assistant 2", data={})

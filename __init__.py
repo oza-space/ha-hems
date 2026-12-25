@@ -75,17 +75,14 @@ async def _async_update_listener(
 async def async_remove_config_entry_device(
     hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry
 ) -> bool:
-    """Delete device if selected from UI."""
-    # Adding this function shows the delete device option in the UI.
-    # Remove this function if you do not want that option.
-    # You may need to do some checks here before allowing devices to be removed.
+    """Allow deleting the device from the UI."""
     return True
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: SolAssistant2ConfigEntry
 ) -> bool:
-    """Unload System Monitor config entry."""
+    """Unload Sol Assistant 2 config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.coordinator.async_shutdown()

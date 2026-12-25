@@ -1,5 +1,6 @@
 """Solar surplus smoothing and battery-aware consumer allocation."""
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -47,6 +48,10 @@ class SolAssistant:
         self._profile_by_id = {
             profile.profile_id: profile for profile in self.profiles
         }
+        group_counts = Counter(profile.device_group_id for profile in self.profiles)
+        self._variable_groups = frozenset(
+            group_id for group_id, count in group_counts.items() if count > 1
+        )
         self._battery_set_for_charging = True
         self._deficit_since: dict[str, datetime] = {}
 
@@ -207,15 +212,6 @@ class SolAssistant:
                 predicted_output_kwh,
             )
 
-        variable_groups = {
-            profile.device_group_id
-            for profile in self.profiles
-            if sum(
-                candidate.device_group_id == profile.device_group_id
-                for candidate in self.profiles
-            )
-            > 1
-        }
         devices_to_enable: list[str] = []
         device_to_add_found = False
         for profile in self.profiles:
@@ -229,7 +225,7 @@ class SolAssistant:
             required_power_kw = profile.max_power_kw
             current_mode = self._get_current_mode(profile, enabled_ids)
             if current_mode is not None:
-                if profile.device_group_id in variable_groups:
+                if profile.device_group_id in self._variable_groups:
                     continue
                 current_mode_id, current_mode_profile = current_mode
                 if current_mode_profile.max_power_kw > profile.max_power_kw:

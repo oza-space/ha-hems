@@ -2,11 +2,7 @@
   "config": {
     "title": "Sol Assistant 2",
     "abort": {
-      "already_configured": "Device is already configured",
-      "reconfigure_successful": "Reconfiguration successful"
-    },
-    "error": {
-      "unknown": "Unexpected error"
+      "already_configured": "Device is already configured"
     }
   }
 }

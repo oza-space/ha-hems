@@ -63,13 +63,6 @@ class DeviceProfile(TypedDict):
     enabled: NotRequired[bool]
 
 
-class ConsumerConfig(TypedDict):
-    """Profile shape consumed by the allocation algorithm."""
-
-    deviceId: str
-    MaxPowerKw: float
-
-
 class DeviceOverride(TypedDict):
     """A time-limited manual override for a device group."""
 
@@ -116,32 +109,6 @@ def get_device_profiles(options: Mapping[str, Any]) -> list[DeviceProfile]:
     if "devices" not in options:
         return default_device_profiles()
     return validate_device_profiles(options["devices"])
-
-
-def options_with_device_profiles(
-    options: Mapping[str, Any], value: object
-) -> dict[str, Any]:
-    """Replace profiles while retaining unrelated config-entry options."""
-    profiles = validate_device_profiles(value)
-    updated_options = {**options, "devices": profiles}
-    if "device_overrides" in options:
-        profile_groups = {
-            profile["profile_id"]: profile["device_group_id"] for profile in profiles
-        }
-        group_ids = {profile["device_group_id"] for profile in profiles}
-        updated_options["device_overrides"] = [
-            override
-            for override in validate_device_overrides(
-                options["device_overrides"], get_device_profiles(options)
-            )
-            if override["device_group_id"] in group_ids
-            and (
-                not override["enabled"]
-                or profile_groups.get(override["profile_id"])
-                == override["device_group_id"]
-            )
-        ]
-    return updated_options
 
 
 def get_device_overrides(
@@ -449,19 +416,6 @@ def match_unbound_profiles(
     return result, updated
 
 
-def profiles_to_consumer_config(
-    profiles: list[DeviceProfile],
-) -> dict[str, ConsumerConfig]:
-    """Convert saved UI profiles to the shape used by the allocation algorithm."""
-    return {
-        profile["profile_id"]: {
-            "deviceId": profile["device_group_id"],
-            "MaxPowerKw": profile["max_power_kw"],
-        }
-        for profile in profiles
-    }
-
-
 _ACTION_NAME_RE = re.compile(r"^([a-z_]+)\.([a-z0-9_]+)$")
 RESERVED_OFF_PRESET_NAME = "off"
 
@@ -487,11 +441,6 @@ def parse_preset_id(
     return None
 
 
-def format_composite_device_id(group_id: str, preset_name: str) -> str:
-    """Format a composite priority-list identifier `<deviceId>_<preset_name>`."""
-    return format_preset_id(group_id, preset_name)
-
-
 def parse_composite_device_id(device_id: str) -> tuple[str, str] | None:
     """Parse legacy `<group_id>:<preset_name>` into `(group_id, preset_name)`, or None."""
     if ":" not in device_id:
@@ -509,14 +458,6 @@ def get_variable_groups(options: Mapping[str, Any]) -> list[VariableDeviceGroup]
     if "variable_groups" not in options:
         return []
     return validate_variable_groups(options["variable_groups"])
-
-
-def options_with_variable_groups(
-    options: Mapping[str, Any], value: object
-) -> dict[str, Any]:
-    """Replace variable_groups while retaining unrelated config-entry options."""
-    groups = validate_variable_groups(value)
-    return {**options, "variable_groups": groups}
 
 
 def _validate_device_action(

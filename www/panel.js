@@ -345,7 +345,7 @@ class SolAssistant2Panel extends HTMLElement {
     this._render();
     try {
       const result = await this._hass.callWS({
-        type: "sol_assistant_2/save_variable_groups",
+        type: `${DOMAIN}/save_variable_groups`,
         entry_id: this._entry.entry_id,
         variable_groups: variableGroups,
       });

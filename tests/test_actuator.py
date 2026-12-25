@@ -18,7 +18,7 @@ if "sol_assistant_2" not in sys.modules:
 from sol_assistant_2.actuator import HomeAssistantActuator, SimulatedActuator
 from sol_assistant_2.device_config import (
     DeviceConfigurationError,
-    format_composite_device_id,
+    format_preset_id,
     get_variable_groups,
     match_unbound_profiles,
     parse_composite_device_id,
@@ -445,7 +445,7 @@ def _ev_charger_group() -> dict:
 
 class TestVariableDeviceGroups(unittest.TestCase):
     def test_composite_id_roundtrip(self) -> None:
-        cid = format_composite_device_id("car", "car1")
+        cid = format_preset_id("car", "car1")
         self.assertEqual(cid, "car_car1")
         self.assertEqual(parse_composite_device_id("car:car1"), ("car", "car1"))
         self.assertIsNone(parse_composite_device_id("boiler"))
@@ -499,11 +499,11 @@ class TestVariableDeviceGroups(unittest.TestCase):
         with self.assertRaises(DeviceConfigurationError):
             validate_variable_groups([_ev_charger_group(), _ev_charger_group()])
 
-    def test_reject_missing_switch_entity_id(self) -> None:
+    def test_allow_empty_switch_entity_id(self) -> None:
         group = _ev_charger_group()
         group["presets"][0]["actions"][0]["target"]["entity_id"] = ""
-        with self.assertRaises(DeviceConfigurationError):
-            validate_variable_groups([group])
+        groups = validate_variable_groups([group])
+        self.assertEqual(groups[0]["presets"][0]["actions"][0]["target"]["entity_id"], "")
 
     def test_reject_duplicate_entity_or_preset_name(self) -> None:
         group = _ev_charger_group()

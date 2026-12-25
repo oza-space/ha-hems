@@ -11,11 +11,8 @@
     "websocket_api"
   ],
   "documentation": "https://here.com",
-  "homekit": {},
   "iot_class": "local_push",
   "requirements": [],
   "single_config_entry": true,
-  "ssdp": [],
-  "version": "1.0.1",
-  "zeroconf": []
+  "version": "1.0.1"
 }

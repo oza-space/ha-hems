@@ -7,8 +7,6 @@ import logging
 from pathlib import Path
 from typing import Any
 
-_LOGGER = logging.getLogger(__name__)
-
 import probatio
 import voluptuous as vol
 
@@ -45,9 +43,10 @@ from .simulation import (
 )
 from .settings import (
     SettingsConfigurationError,
-    get_settings,
     options_with_settings,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 WS_GET_CONFIG = f"{DOMAIN}/get_config"
 WS_REFRESH_STATUS = f"{DOMAIN}/refresh_status"
@@ -79,10 +78,9 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
         websocket_api.async_register_command(hass, websocket_apply_device_action)
+        websocket_api.async_register_command(hass, websocket_simulate)
+        websocket_api.async_register_command(hass, websocket_simulate_day)
         domain_data["commands_registered"] = True
-
-    websocket_api.async_register_command(hass, websocket_simulate)
-    websocket_api.async_register_command(hass, websocket_simulate_day)
 
     if not domain_data.get("panel_registered"):
         panel_file = Path(__file__).parent / "www" / "panel.js"
