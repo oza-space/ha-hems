@@ -338,31 +338,29 @@ class HomeAssistantActuator(Actuator):
             )
             return
 
-        state_obj = self._get_state(entity_id)
-        if state_obj is None:
-            return
-
+        state_obj = self._hass.states.get(entity_id)
         domain, service = action_name.split(".", 1)
         data = dict(action_def.get("data") or {})
 
-        # Idempotency checks for common HA services.
-        if service == "turn_on" and state_obj.state == "on":
-            return
-        if service == "turn_off" and state_obj.state == "off":
-            return
-        if service == "set_value" and "value" in data:
-            try:
-                if float(state_obj.state) == float(data["value"]):
-                    return
-            except (TypeError, ValueError):
-                if str(state_obj.state) == str(data["value"]):
-                    return
-        if service == "select_option" and "option" in data:
-            if state_obj.state == str(data["option"]):
+        # Idempotency checks for common HA services when the current state is known.
+        if state_obj is not None and state_obj.state not in ("unknown", "unavailable"):
+            if service == "turn_on" and state_obj.state == "on":
                 return
-        if service == "set_hvac_mode" and "hvac_mode" in data:
-            if state_obj.state == str(data["hvac_mode"]):
+            if service == "turn_off" and state_obj.state == "off":
                 return
+            if service == "set_value" and "value" in data:
+                try:
+                    if float(state_obj.state) == float(data["value"]):
+                        return
+                except (TypeError, ValueError):
+                    if str(state_obj.state) == str(data["value"]):
+                        return
+            if service == "select_option" and "option" in data:
+                if state_obj.state == str(data["option"]):
+                    return
+            if service == "set_hvac_mode" and "hvac_mode" in data:
+                if state_obj.state == str(data["hvac_mode"]):
+                    return
 
         service_data: dict[str, Any] = {"entity_id": entity_id, **data}
         await self._call_service(domain, service, service_data, group_id)

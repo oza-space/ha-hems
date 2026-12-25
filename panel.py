@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from hashlib import sha256
+import logging
 from pathlib import Path
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 import probatio
 import voluptuous as vol
@@ -52,6 +55,7 @@ WS_SAVE_DEVICES = f"{DOMAIN}/save_devices"
 WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
 WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
 WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
+WS_APPLY_ACTION = f"{DOMAIN}/apply_device_action"
 WS_SIMULATE = f"{DOMAIN}/simulate"
 WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
 
@@ -74,6 +78,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, websocket_save_variable_groups)
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
+        websocket_api.async_register_command(hass, websocket_apply_device_action)
         domain_data["commands_registered"] = True
 
     websocket_api.async_register_command(hass, websocket_simulate)
@@ -128,7 +133,7 @@ def websocket_get_config(
                 overrides = get_device_overrides(dict(config_entry.options), devices)
             except DeviceConfigurationError:
                 overrides = []
-            settings = get_settings(dict(config_entry.options))
+            settings = dict(coordinator.settings)
             entity_warnings = check_entity_health(hass, devices, variable_groups)
         except (DeviceConfigurationError, SettingsConfigurationError) as err:
             connection.send_error(msg["id"], "invalid_config", str(err))
@@ -233,7 +238,7 @@ async def websocket_save_devices(
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
 
-    await async_save_device_config(hass, profiles, variable_groups)
+    await async_save_device_config(hass, profiles, variable_groups, coordinator.settings)
     coordinator.profiles = profiles
     hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
@@ -282,11 +287,54 @@ async def websocket_save_variable_groups(
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
 
+    old_groups = list(coordinator.variable_groups)
+    renamed_groups: dict[str, str] = {}
+    if len(old_groups) == len(groups):
+        for old_g, new_g in zip(old_groups, groups):
+            old_id = str(old_g.get("deviceId") or old_g.get("id") or "")
+            new_id = str(new_g.get("deviceId") or new_g.get("id") or "")
+            if old_id and new_id and old_id != new_id:
+                renamed_groups[old_id] = new_id
+
     profiles = list(coordinator.profiles)
-    await async_save_device_config(hass, profiles, groups)
+    if renamed_groups:
+        updated_profiles = []
+        for profile in profiles:
+            group_id = str(profile.get("device_group_id") or "")
+            profile_id = str(profile.get("profile_id") or "")
+            new_profile = dict(profile)
+            changed = False
+            for old_id, new_id in renamed_groups.items():
+                if group_id == old_id:
+                    new_profile["device_group_id"] = new_id
+                    changed = True
+                elif group_id.startswith(f"{old_id}_"):
+                    new_profile["device_group_id"] = (
+                        f"{new_id}_{group_id[len(old_id) + 1:]}"
+                    )
+                    changed = True
+                if profile_id == old_id:
+                    new_profile["profile_id"] = new_id
+                    changed = True
+                elif profile_id.startswith(f"{old_id}_"):
+                    new_profile["profile_id"] = (
+                        f"{new_id}_{profile_id[len(old_id) + 1:]}"
+                    )
+                    changed = True
+                if changed:
+                    break
+            updated_profiles.append(new_profile if changed else profile)
+        profiles = updated_profiles
+
+    await async_save_device_config(hass, profiles, groups, coordinator.settings)
+    coordinator.profiles = profiles
     coordinator.variable_groups = groups
     hass.async_create_task(coordinator.async_request_refresh())
-    connection.send_result(msg["id"], {})
+    entity_warnings = check_entity_health(hass, profiles, groups)
+    connection.send_result(
+        msg["id"],
+        {"entity_warnings": entity_warnings},
+    )
 
 
 @websocket_api.websocket_command(
@@ -297,11 +345,11 @@ async def websocket_save_variable_groups(
     }
 )
 @websocket_api.require_admin
-@callback
-def websocket_save_settings(
+@websocket_api.async_response
+async def websocket_save_settings(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Validate and save integration settings from the dashboard."""
+    """Validate and save integration settings to the standalone YAML file."""
     entry_id = msg.get("entry_id")
     raw_settings = msg.get("settings")
     if not isinstance(entry_id, str) or not isinstance(raw_settings, dict):
@@ -310,7 +358,8 @@ def websocket_save_settings(
         )
         return
 
-    if entry_id not in _get_coordinators(hass):
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
         connection.send_error(
             msg["id"],
             "entry_not_loaded",
@@ -324,12 +373,22 @@ def websocket_save_settings(
         return
 
     try:
-        options = options_with_settings(config_entry.options, raw_settings)
+        merged_options = options_with_settings(
+            {"settings": coordinator.settings}, raw_settings
+        )
+        new_settings = merged_options["settings"]
     except SettingsConfigurationError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
 
-    hass.config_entries.async_update_entry(config_entry, options=options)
+    await async_save_device_config(
+        hass,
+        list(coordinator.profiles),
+        list(coordinator.variable_groups),
+        new_settings,
+    )
+    coordinator.settings = new_settings
+    hass.async_create_task(hass.config_entries.async_reload(entry_id))
     connection.send_result(msg["id"], {})
 
 
@@ -343,11 +402,11 @@ def websocket_save_settings(
     }
 )
 @websocket_api.require_admin
-@callback
-def websocket_set_device_override(
+@websocket_api.async_response
+async def websocket_set_device_override(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set a time-limited manual override for a device group."""
+    """Set a time-limited manual override for a device group and execute its action."""
     entry_id = msg.get("entry_id")
     profile_id = msg.get("profile_id")
     enabled = msg.get("enabled")
@@ -366,7 +425,8 @@ def websocket_set_device_override(
         )
         return
 
-    if entry_id not in _get_coordinators(hass):
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
         connection.send_error(
             msg["id"],
             "entry_not_loaded",
@@ -381,13 +441,89 @@ def websocket_set_device_override(
 
     try:
         options = options_with_device_override(
-            config_entry.options, profile_id, enabled, hours
+            config_entry.options,
+            profile_id,
+            enabled,
+            hours,
+            profiles=list(coordinator.profiles),
         )
     except DeviceConfigurationError as err:
         connection.send_error(msg["id"], "invalid_override", str(err))
         return
 
+    profile = next(
+        (p for p in coordinator.profiles if p["profile_id"] == profile_id), None
+    )
+    if profile is not None:
+        await coordinator.actuator.apply(
+            [profile],
+            [profile_id] if enabled else [],
+            [] if enabled else [profile_id],
+            variable_groups=coordinator.variable_groups,
+        )
+
     hass.config_entries.async_update_entry(config_entry, options=options)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_APPLY_ACTION,
+        probatio.Required("entry_id"): str,
+        probatio.Required("profile_id"): str,
+        probatio.Required("enabled"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_apply_device_action(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Execute the On or Off action for a device profile immediately."""
+    entry_id = msg.get("entry_id")
+    profile_id = msg.get("profile_id")
+    enabled = msg.get("enabled")
+    if (
+        not isinstance(entry_id, str)
+        or not isinstance(profile_id, str)
+        or not isinstance(enabled, bool)
+    ):
+        connection.send_error(
+            msg["id"],
+            "invalid_format",
+            "An entry, profile, and state are required.",
+        )
+        return
+
+    coordinator = _get_coordinators(hass).get(entry_id)
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    profile = next(
+        (p for p in coordinator.profiles if p["profile_id"] == profile_id), None
+    )
+    if profile is None:
+        connection.send_error(
+            msg["id"], "profile_not_found", f"Profile '{profile_id}' not found."
+        )
+        return
+
+    _LOGGER.info(
+        "Manual action for %s: enabled=%s",
+        profile_id,
+        enabled,
+    )
+    await coordinator.actuator.apply(
+        [profile],
+        [profile_id] if enabled else [],
+        [] if enabled else [profile_id],
+        variable_groups=coordinator.variable_groups,
+    )
     connection.send_result(msg["id"], {})
 
 

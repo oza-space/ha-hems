@@ -31,13 +31,14 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Sol Assistant 2 Integration from a config entry."""
 
-    devices, variable_groups, _warnings = await async_load_or_migrate_device_config(
+    settings, devices, variable_groups, _warnings = await async_load_or_migrate_device_config(
         hass, configEntry
     )
 
     coordinator = SolAssistant2Coordinator(
         hass,
         configEntry,
+        settings=settings,
         profiles=devices,
         variable_groups=variable_groups,
     )
@@ -63,7 +64,12 @@ async def _async_update_listener(
     hass: HomeAssistant, config_entry: SolAssistant2ConfigEntry
 ) -> None:
     """Handle config options update."""
-    await hass.config_entries.async_reload(config_entry.entry_id)
+    domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
+    domain_data["reloading"] = True
+    try:
+        await hass.config_entries.async_reload(config_entry.entry_id)
+    finally:
+        domain_data["reloading"] = False
 
 
 async def async_remove_config_entry_device(
@@ -86,6 +92,6 @@ async def async_unload_entry(
         domain_data = hass.data.get(DOMAIN, {})
         coordinators = domain_data.get("coordinators", {})
         coordinators.pop(entry.entry_id, None)
-        if not coordinators:
+        if not coordinators and not domain_data.get("reloading"):
             async_remove_panel(hass)
     return unloaded
