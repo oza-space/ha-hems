@@ -236,9 +236,11 @@ def options_with_device_override(
     duration_hours: object,
     *,
     now: datetime | None = None,
+    profiles: list[DeviceProfile] | None = None,
 ) -> dict[str, Any]:
     """Set a timed group override while retaining other config-entry options."""
-    profiles = get_device_profiles(options)
+    if profiles is None:
+        profiles = get_device_profiles(options)
     profile = next(
         (item for item in profiles if item["profile_id"] == profile_id), None
     )
@@ -265,7 +267,10 @@ def options_with_device_override(
     except OverflowError as err:
         raise DeviceConfigurationError("Duration is too large.") from err
 
-    overrides = get_device_overrides(options, profiles)
+    try:
+        overrides = get_device_overrides(options, profiles)
+    except DeviceConfigurationError:
+        overrides = []
     group_id = profile["device_group_id"]
     updated = [
         override
@@ -522,27 +527,17 @@ def _validate_device_action(
             f"Group '{group_id}' preset '{preset_name}' action {index + 1} must be an object."
         )
     action_name = item.get("action")
-    if not isinstance(action_name, str) or not action_name.strip():
-        raise DeviceConfigurationError(
-            f"Group '{group_id}' preset '{preset_name}' action {index + 1} needs an action name."
-        )
-    action_name = action_name.strip()
-    if _ACTION_NAME_RE.match(action_name) is None:
+    action_name = action_name.strip() if isinstance(action_name, str) else ""
+    if action_name and _ACTION_NAME_RE.match(action_name) is None:
         raise DeviceConfigurationError(
             f"Group '{group_id}' preset '{preset_name}' action '{action_name}' is not a valid HA action."
         )
     target = item.get("target")
-    if not isinstance(target, dict):
-        raise DeviceConfigurationError(
-            f"Group '{group_id}' preset '{preset_name}' action '{action_name}' needs a target object."
-        )
-    entity_id = target.get("entity_id")
-    if not isinstance(entity_id, str) or not entity_id.strip():
-        raise DeviceConfigurationError(
-            f"Group '{group_id}' preset '{preset_name}' action '{action_name}' needs target.entity_id."
-        )
-    entity_id = entity_id.strip()
-    if _ENTITY_ID_RE.match(entity_id) is None:
+    entity_id = ""
+    if isinstance(target, dict):
+        raw_entity = target.get("entity_id")
+        entity_id = raw_entity.strip() if isinstance(raw_entity, str) else ""
+    if entity_id and _ENTITY_ID_RE.match(entity_id) is None:
         raise DeviceConfigurationError(
             f"Group '{group_id}' preset '{preset_name}' entity_id '{entity_id}' is not a valid entity ID."
         )
@@ -626,9 +621,11 @@ def validate_variable_groups(value: object) -> list[VariableDeviceGroup]:
             seen_preset_names.add(p_name)
 
             raw_actions = preset_item.get("actions")
-            if not isinstance(raw_actions, list) or not raw_actions:
+            if raw_actions is None:
+                raw_actions = []
+            if not isinstance(raw_actions, list):
                 raise DeviceConfigurationError(
-                    f"Group '{device_id}' preset '{p_name}' must have a non-empty actions list."
+                    f"Group '{device_id}' preset '{p_name}' actions must be a list."
                 )
             actions = [
                 _validate_device_action(act, device_id, p_name, a_index)

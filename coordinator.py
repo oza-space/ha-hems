@@ -41,11 +41,14 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
         hass: HomeAssistant,
         config_entry: ConfigEntry,
         *,
+        settings: dict | None = None,
         profiles: list[dict] | None = None,
         variable_groups: list[dict] | None = None,
     ) -> None:
         """Initialize the coordinator."""
-        settings = get_settings(config_entry.options)
+        settings = (
+            dict(settings) if settings is not None else get_settings(config_entry.options)
+        )
         super().__init__(
             hass,
             _LOGGER,

@@ -12,7 +12,7 @@ import yaml
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DEVICES_CONFIG_FILENAME, DEVICES_CONFIG_VERSION
+from .const import INTEGRATION_CONFIG_FILENAME, INTEGRATION_CONFIG_VERSION
 from .device_config import (
     _ACTION_NAME_RE,
     _ENTITY_ID_RE,
@@ -24,16 +24,24 @@ from .device_config import (
     parse_composite_device_id,
     parse_preset_id,
 )
+from .settings import SettingsConfigurationError, get_settings, validate_settings
 
 _LOGGER = logging.getLogger(__name__)
 
 
 def get_devices_yaml_path(hass: HomeAssistant) -> Path:
-    """Return the path to the standalone device configuration YAML file."""
-    return Path(hass.config.path(DEVICES_CONFIG_FILENAME))
+    """Return the path to the standalone integration configuration YAML file."""
+    return Path(hass.config.path(INTEGRATION_CONFIG_FILENAME))
 
 
-def _load_yaml_sync(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+def _load_yaml_sync(
+    path: Path,
+) -> tuple[
+    dict[str, Any] | None,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     """Read and leniently parse the YAML file. Never raises on content errors."""
     warnings: list[dict[str, Any]] = []
     try:
@@ -48,7 +56,7 @@ def _load_yaml_sync(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, An
                 "message": f"Failed to read {path.name}: {err}",
             }
         )
-        return [], [], warnings
+        return None, [], [], warnings
 
     if not isinstance(data, dict):
         warnings.append(
@@ -58,10 +66,28 @@ def _load_yaml_sync(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, An
                 "message": f"{path.name} must contain a YAML mapping.",
             }
         )
-        return [], [], warnings
+        return None, [], [], warnings
 
-    raw_devices = data.get("priorities", data.get("devices", []))
-    raw_groups = data.get("variable_groups", [])
+    raw_settings = data.get("settings")
+    settings: dict[str, Any] | None = None
+    if isinstance(raw_settings, dict):
+        settings = raw_settings
+    elif raw_settings is not None:
+        warnings.append(
+            {
+                "scope": "file",
+                "code": "invalid_settings",
+                "message": "'settings' in YAML must be a mapping.",
+            }
+        )
+
+    devices_section = data.get("devices")
+    if isinstance(devices_section, dict):
+        raw_devices = devices_section.get("priorities", [])
+        raw_groups = devices_section.get("variable_groups", [])
+    else:
+        raw_devices = data.get("priorities", devices_section if isinstance(devices_section, list) else [])
+        raw_groups = data.get("variable_groups", [])
 
     devices = [item for item in raw_devices if isinstance(item, dict)] if isinstance(raw_devices, list) else []
     variable_groups = [item for item in raw_groups if isinstance(item, dict)] if isinstance(raw_groups, list) else []
@@ -83,17 +109,79 @@ def _load_yaml_sync(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, An
             }
         )
 
-    return devices, variable_groups, warnings
+    return settings, devices, variable_groups, warnings
+
+
+def _flatten_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
+    """Flatten algorithm.debit_controllers into the internal flat algorithm dict."""
+    algorithm = settings.get("algorithm")
+    if not isinstance(algorithm, dict):
+        return settings
+    debit_controllers = algorithm.get("debit_controllers")
+    if not isinstance(debit_controllers, dict):
+        return settings
+
+    flat_algorithm = {k: v for k, v in algorithm.items() if k != "debit_controllers"}
+    if "debit_strategy" in debit_controllers:
+        flat_algorithm["debit_strategy"] = debit_controllers["debit_strategy"]
+    if "debit_precision_digits" in debit_controllers:
+        flat_algorithm["debit_precision_digits"] = debit_controllers[
+            "debit_precision_digits"
+        ]
+    weighted = debit_controllers.get("weighted")
+    if isinstance(weighted, dict):
+        flat_algorithm.update(weighted)
+    pid = debit_controllers.get("pid")
+    if isinstance(pid, dict):
+        flat_algorithm.update(pid)
+
+    return {**settings, "algorithm": flat_algorithm}
+
+
+def _nest_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
+    """Group debit controller keys under algorithm.debit_controllers for YAML output."""
+    algorithm = settings.get("algorithm")
+    if not isinstance(algorithm, dict):
+        return settings
+
+    weighted_keys = {"debit_mean_weight"}
+    pid_keys = {k for k in algorithm if k.startswith("pid_")}
+    debit_strategy = algorithm.get("debit_strategy", "weighted")
+    controller_top_keys = {"debit_strategy", "debit_precision_digits"}
+
+    new_algorithm = {
+        k: v
+        for k, v in algorithm.items()
+        if k not in controller_top_keys and k not in weighted_keys and k not in pid_keys
+    }
+    debit_controllers_block: dict[str, Any] = {
+        "debit_strategy": debit_strategy,
+    }
+    if "debit_precision_digits" in algorithm:
+        debit_controllers_block["debit_precision_digits"] = algorithm[
+            "debit_precision_digits"
+        ]
+    debit_controllers_block["weighted"] = {
+        k: algorithm[k] for k in weighted_keys if k in algorithm
+    }
+    debit_controllers_block["pid"] = {k: algorithm[k] for k in sorted(pid_keys)}
+    new_algorithm["debit_controllers"] = debit_controllers_block
+    return {**settings, "algorithm": new_algorithm}
 
 
 def _save_yaml_sync(
     path: Path,
     devices: list[DeviceProfile] | list[dict[str, Any]],
     variable_groups: list[VariableDeviceGroup] | list[dict[str, Any]],
+    settings: dict[str, Any] | None = None,
 ) -> None:
-    """Atomically write device configuration to the standalone YAML file."""
-    payload = {
-        "version": DEVICES_CONFIG_VERSION,
+    """Atomically write settings and device configuration to the standalone YAML file."""
+    payload: dict[str, Any] = {
+        "version": INTEGRATION_CONFIG_VERSION,
+    }
+    if settings is not None:
+        payload["settings"] = _nest_debit_controllers(settings)
+    payload["devices"] = {
         "variable_groups": variable_groups,
         "priorities": devices,
     }
@@ -204,28 +292,45 @@ def _normalize_group_lenient(item: dict[str, Any], index: int) -> dict[str, Any]
 async def async_load_or_migrate_device_config(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load device config from YAML, or migrate from legacy entry.options.
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load settings and device config from YAML, or migrate from legacy entry.options.
 
-    If `hems_devices.yaml` already exists, it always takes precedence
+    If `hems_integration_config.yaml` already exists, it always takes precedence
     (preserving configuration across integration reinstalls).
     Never raises on invalid or missing Home Assistant entities.
     """
     path = get_devices_yaml_path(hass)
 
     if await hass.async_add_executor_job(path.exists):
-        raw_devices, raw_groups, file_warnings = await hass.async_add_executor_job(
+        raw_settings, raw_devices, raw_groups, file_warnings = await hass.async_add_executor_job(
             _load_yaml_sync, path
         )
         devices = [_normalize_device_lenient(d, i) for i, d in enumerate(raw_devices)]
         variable_groups = [
             _normalize_group_lenient(g, i) for i, g in enumerate(raw_groups)
         ]
+        if raw_settings is not None:
+            try:
+                settings = validate_settings(
+                    _flatten_debit_controllers(raw_settings), partial=True
+                )
+            except SettingsConfigurationError as err:
+                file_warnings.append(
+                    {
+                        "scope": "file",
+                        "code": "invalid_settings",
+                        "message": f"Invalid settings in {path.name}: {err}",
+                    }
+                )
+                settings = get_settings(config_entry.options)
+        else:
+            settings = get_settings(config_entry.options)
         entity_warnings = check_entity_health(hass, devices, variable_groups)
-        return devices, variable_groups, [*file_warnings, *entity_warnings]
+        return settings, devices, variable_groups, [*file_warnings, *entity_warnings]
 
     # Legacy migration path: YAML does not exist yet
     options = dict(config_entry.options)
+    settings = get_settings(options)
     if "devices" in options and isinstance(options["devices"], list):
         devices = [
             _normalize_device_lenient(d, i)
@@ -250,23 +355,24 @@ async def async_load_or_migrate_device_config(
         pass
 
     try:
-        await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups)
-        _LOGGER.info("Migrated Sol Assistant 2 device configuration to %s", path)
+        await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
+        _LOGGER.info("Migrated Sol Assistant 2 configuration to %s", path)
     except Exception as err:  # noqa: BLE001 - do not block startup on write failure
         _LOGGER.warning("Could not write migrated config to %s: %s", path, err)
 
     entity_warnings = check_entity_health(hass, devices, variable_groups)
-    return devices, variable_groups, entity_warnings
+    return settings, devices, variable_groups, entity_warnings
 
 
 async def async_save_device_config(
     hass: HomeAssistant,
     devices: list[DeviceProfile] | list[dict[str, Any]],
     variable_groups: list[VariableDeviceGroup] | list[dict[str, Any]],
+    settings: dict[str, Any] | None = None,
 ) -> None:
-    """Persist validated devices and variable groups to the YAML file."""
+    """Persist validated settings, devices, and variable groups to the YAML file."""
     path = get_devices_yaml_path(hass)
-    await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups)
+    await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
 
 
 def check_entity_health(
