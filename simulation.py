@@ -67,8 +67,8 @@ def simulate_scenario(
     longitude: float,
     panel_tilt_degrees: float,
     solar_production_kw: float,
-    extra_load_kw: float,
-    battery_soc_percent: float,
+    extra_load_kw: float = 0.0,
+    battery_soc_percent: float = 0.0,
     now: datetime,
 ) -> dict[str, Any]:
     """Calculate one allocation step without live Home Assistant state."""
@@ -202,8 +202,8 @@ def simulate_scenario_until_stable(
     longitude: float,
     panel_tilt_degrees: float,
     solar_production_kw: float,
-    extra_load_kw: float,
-    battery_soc_percent: float,
+    extra_load_kw: float = 0.0,
+    battery_soc_percent: float = 0.0,
     now: datetime,
 ) -> dict[str, Any]:
     """Repeat allocation steps until the enabled profile set stops changing."""
@@ -249,7 +249,7 @@ def simulate_day(
     longitude: float,
     panel_tilt_degrees: float,
     battery_soc_percent: float,
-    extra_load_kw: float,
+    extra_load_kw: float = 0.0,
     test_date: date,
     time_zone: tzinfo,
     weather_profile: str,
