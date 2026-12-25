@@ -1,8 +1,8 @@
-# Sol Assistant 2 device management UI spec
+# Home Energy Management System device management UI spec
 
 ## Purpose
 
-Provide a dedicated **Sol Assistant 2** panel in Home Assistant for configuring
+Provide a dedicated **Home Energy Management System** panel in Home Assistant for configuring
 solar-excess allocation settings, viewing live enabled status, and managing
 devices without editing Python code.
 
@@ -11,7 +11,7 @@ devices without editing Python code.
 
 ## User experience
 
-Add a dedicated **Sol Assistant 2** panel to the Home Assistant sidebar. Keep
+Add a dedicated **Home Energy Management System** panel to the Home Assistant sidebar. Keep
 the existing integration options flow available as a fallback if practical, but
 do not require users to navigate there for routine configuration.
 

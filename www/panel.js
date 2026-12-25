@@ -13,7 +13,7 @@ import {
   stopDaySimulationPlayback,
 } from "./simulator_tab.js";
 
-class SolAssistant2Panel extends HTMLElement {
+class HemsPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -113,7 +113,7 @@ class SolAssistant2Panel extends HTMLElement {
       this._error = "";
       loaded = true;
     } catch (error) {
-      this._error = error.message || "Could not load Sol Assistant 2 settings.";
+      this._error = error.message || "Could not load Home Energy Management System settings.";
     } finally {
       this._loading = false;
       const currentEntry = this._entry;
@@ -201,7 +201,7 @@ class SolAssistant2Panel extends HTMLElement {
     root.innerHTML = `
       <style>${PANEL_STYLES}</style>
       <main>
-        <h1>Sol Assistant 2</h1>
+        <h1>Home Energy Management System</h1>
         <div class="toolbar">
           <label class="entry-selector">Configuration
             <select id="entry-selector"></select>
@@ -211,7 +211,7 @@ class SolAssistant2Panel extends HTMLElement {
             <button id="add" class="primary">Add profile</button>
           </div>
         </div>
-        <nav class="tabs" aria-label="Sol Assistant 2 settings">
+        <nav class="tabs" aria-label="Home Energy Management System settings">
           <button type="button" id="priorities-tab">Priorities</button>
           <button type="button" id="devices-tab">Devices</button>
           <button type="button" id="advanced-tab">Settings</button>
@@ -315,7 +315,7 @@ class SolAssistant2Panel extends HTMLElement {
     if (!this._entry) {
       content.append(
         this._notice(
-          "No Sol Assistant 2 configuration is currently loaded.",
+          "No Home Energy Management System configuration is currently loaded.",
           "muted",
         ),
       );
@@ -632,4 +632,4 @@ class SolAssistant2Panel extends HTMLElement {
   }
 }
 
-customElements.define("sol-assistant-2-panel", SolAssistant2Panel);
+customElements.define("hems-panel", HemsPanel);

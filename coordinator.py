@@ -1,4 +1,4 @@
-"""Integration Sol Assistant 2  DataUpdateCoordinator."""
+"""Integration Home Energy Management System  DataUpdateCoordinator."""
 
 from datetime import datetime, timedelta
 import logging
@@ -31,8 +31,8 @@ from .settings import (
 _LOGGER = logging.getLogger(__name__)
 
 
-class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
-    """Coordinator for Sol Assistant 2 updates."""
+class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
+    """Coordinator for Home Energy Management System updates."""
 
     data: SensorData
 
@@ -80,6 +80,10 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             enabled_profile_ids=[],
             enabled_device_power_kw=0.0,
         )
+        self.debit_kwt: float = 0.0
+        self.enabled_devices: str = "[]"
+        self.solar_production_time: bool = False
+        self.battery_set_for_charging: bool = True
         self.entry_id = config_entry.entry_id
         self.last_successful_update: datetime | None = None
         self._warned_power_units: set[tuple[str, object]] = set()
@@ -218,18 +222,22 @@ class SolAssistant2Coordinator(TimestampDataUpdateCoordinator[SensorData]):
             longitude=self.longitude,
             panel_tilt_degrees=self.settings["panel_tilt_degrees"],
             now=now,
-            enabled_devices=self.data.enabled_devices,
+            enabled_devices=self.enabled_devices,
             pLoadKw=pLoadKw,
             pImportingKw=pImportingKw,
             pExportingKw=pExportingKw,
             pBattery_charging=battery_charging,
             pBattery_discharging=battery_discharging,
             battery_state_percents=battery_state_percents,
-            prevSolarDebitKw=self.data.prevSolarDebitKw,
+            prevSolarDebitKw=self.debit_kwt,
         )
 
         previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
         self.data = self.api.calculateSensors(inputData)
+        self.debit_kwt = self.data.prevSolarDebitKw
+        self.enabled_devices = self.data.enabled_devices
+        self.solar_production_time = self.data.solar_production_time
+        self.battery_set_for_charging = self.data.battery_set_for_charging
         self.device_states = await self.actuator.apply(
             self.profiles,
             self.data.enabled_profile_ids,

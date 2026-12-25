@@ -21,7 +21,7 @@ from .const import (
     PANEL_URL_PATH,
     PANEL_WEB_COMPONENT,
 )
-from .coordinator import SolAssistant2Coordinator
+from .coordinator import HemsCoordinator
 from .device_config import (
     DeviceConfigurationError,
     get_device_overrides,
@@ -90,7 +90,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
             hass,
             frontend_url_path=PANEL_URL_PATH,
             webcomponent_name=PANEL_WEB_COMPONENT,
-            sidebar_title="Sol Assistant 2",
+            sidebar_title="Home Energy Management System",
             sidebar_icon="mdi:solar-power",
             module_url=f"{PANEL_STATIC_URL}/panel.js?v={panel_asset_hash}",
             config_panel_domain=DOMAIN,
@@ -652,6 +652,6 @@ def websocket_simulate_day(
 
 def _get_coordinators(
     hass: HomeAssistant,
-) -> dict[str, SolAssistant2Coordinator]:
+) -> dict[str, HemsCoordinator]:
     """Return coordinators for currently loaded entries."""
     return hass.data.get(DOMAIN, {}).get("coordinators", {})

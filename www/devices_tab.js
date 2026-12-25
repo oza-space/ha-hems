@@ -4,7 +4,7 @@ export function renderDevices(panel, content) {
   if (panel._entry.enabled === false) {
     content.append(
       panel._notice(
-        "Automation is disabled. Sol Assistant 2 is not calculating or controlling any devices.",
+        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
         "error",
       ),
     );
@@ -33,7 +33,7 @@ export function renderDevices(panel, content) {
       : "";
     content.append(
       panel._notice(
-        `⚠️ ${entityWarnings.length} broken or missing entity warning(s) detected in ${panel._entry.devices_yaml_path || "hems_integration_config.yaml"}. Integration is still running; please review and fix the flagged items below.${details}`,
+        `⚠️ ${entityWarnings.length} broken or missing entity warning(s) detected in ${panel._entry.devices_yaml_path || "hems_config.yaml"}. Integration is still running; please review and fix the flagged items below.${details}`,
         "error",
       ),
     );

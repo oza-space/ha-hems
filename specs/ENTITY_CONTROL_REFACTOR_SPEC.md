@@ -1,9 +1,9 @@
-# Sol Assistant 2 entity control refactoring spec
+# Home Energy Management System entity control refactoring spec
 
 ## Purpose
 
 Define the actuator adapter layer, supported Home Assistant domains, and
-simulation/dry-run isolation so Sol Assistant 2 can control HA entities
+simulation/dry-run isolation so Home Energy Management System can control HA entities
 directly without calling real services during simulation or dry-run runs.
 
 > [!IMPORTANT]

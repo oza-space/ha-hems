@@ -1,4 +1,4 @@
-export const DOMAIN = "sol_assistant_2";
+export const DOMAIN = "hems";
 export const STATUS_EVENT = `${DOMAIN}_status_updated`;
 export const DAY_SIMULATION_STEP_MS = 1_000;
 

@@ -48,7 +48,7 @@ class SensorData:
     def as_dict(self) -> dict[str, Any]:
         """Return the sensor values as a dictionary."""
         return {
-            "weighted_debit_kwt": self.prevSolarDebitKw,
+            "debit_kwt": self.prevSolarDebitKw,
             "enabled_devices": self.enabled_devices,
             "enabled_profile_ids": self.enabled_profile_ids,
             "battery_set_for_charging": self.battery_set_for_charging,
