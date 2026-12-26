@@ -9,7 +9,7 @@ from .engine import (
     AlgorithmConfig,
     DeviceOverride as DomainDeviceOverride,
     DeviceProfile as DomainDeviceProfile,
-    SolAssistant,
+    HemsEngine,
     SolarInput,
 )
 
@@ -85,14 +85,14 @@ class API:
             )
             for override in overrides or []
         ]
-        self._assistant = SolAssistant(domain_profiles, domain_overrides, config)
+        self._engine = HemsEngine(domain_profiles, domain_overrides, config)
         self._profile_power_by_id = {
             profile["profile_id"]: profile["max_power_kw"] for profile in profiles
         }
 
     def calculateSensors(self, input_data: SolInputData) -> SensorData:
         """Calculate sensor values through the standalone domain library."""
-        result = self._assistant.calculate(
+        result = self._engine.calculate(
             SolarInput(
                 latitude=input_data.latitude,
                 longitude=input_data.longitude,

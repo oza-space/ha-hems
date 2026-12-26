@@ -102,10 +102,8 @@ enabled-devices sensor. Manual overrides are persisted in the integration
 options and expire automatically; after expiry, the allocation algorithm
 manages the group again.
 
-The allocation engine and plain input/output models live in the standalone
-[Sol Assistant Core project](../../../../SolAssistant/README.md). Docker
-Compose mounts the package into Home Assistant's `custom_components` directory;
-keep that project alongside the runtime directory when deploying the stack.
+The allocation engine and plain input/output models live in the `engine/`
+subpackage inside this integration (`custom_components/hems/engine/`).
 The engine owns the battery charging-mode hysteresis and returns the charging
 decision in its output; the coordinator does not feed that decision back as an
 input measurement.

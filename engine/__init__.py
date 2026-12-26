@@ -1,6 +1,6 @@
 """Solar and battery-aware device allocation domain logic."""
 
-from .engine import SolAssistant
+from .engine import HemsEngine
 from .models import (
     AlgorithmConfig,
     DeviceOverride,
@@ -24,7 +24,7 @@ __all__ = [
     "DebitStrategy",
     "PIDControllerStrategy",
     "PredictedOutput",
-    "SolAssistant",
+    "HemsEngine",
     "SolarInput",
     "SolarOutput",
     "WeightedDebitStrategy",
