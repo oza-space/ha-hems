@@ -18,10 +18,9 @@ It contains:
 - **Version** — Schema version (`1`).
 - **Settings** — Automation enabled flag, dry-run mode, sensor entity mappings and power units, SOC scale, default override duration, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
 - **Devices** — Reusable **Variable Device Groups** and ordered **Priorities** (see [variable-device-group.md](./variable-device-group.md)).
+- **Device Overrides** — Active time-limited manual overrides (`device_overrides`), kept consistent when groups or presets are renamed or deleted.
 
-If `hems_config.yaml` does not yet exist on startup, HEMS migrates any legacy `config_entry.options` into it. Startup never fails due to invalid YAML or missing Home Assistant entities; issues are returned as non-fatal health warnings.
-
-**Note:** Time-limited manual overrides are currently stored separately in `config_entry.options["device_overrides"]`, not in `hems_config.yaml`.
+If `hems_config.yaml` does not yet exist on startup, HEMS migrates any legacy `config_entry.options` (including `device_overrides`) into it. Startup never fails due to invalid YAML or missing Home Assistant entities; issues are returned as non-fatal health warnings.
 
 ## Runtime Flow
 

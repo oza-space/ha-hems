@@ -87,6 +87,242 @@ def get_device_overrides(
     return validate_device_overrides(options["device_overrides"], profiles)
 
 
+def filter_valid_device_overrides(
+    value: object, profiles: list[DeviceProfile]
+) -> tuple[list[DeviceOverride], list[dict[str, Any]]]:
+    """Validate overrides entry-by-entry, dropping only invalid items with warnings."""
+    if not isinstance(value, list):
+        return [], [
+            {
+                "scope": "file",
+                "code": "invalid_overrides_list",
+                "message": "Device overrides must be a list.",
+            }
+        ]
+
+    profiles_by_id = {profile["profile_id"]: profile for profile in profiles}
+    group_ids = {profile["device_group_id"] for profile in profiles}
+    overrides: list[DeviceOverride] = []
+    warnings: list[dict[str, Any]] = []
+    seen_groups: set[str] = set()
+
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            warnings.append(
+                {
+                    "scope": "override",
+                    "code": "invalid_override",
+                    "message": f"Device override {index + 1} must be an object.",
+                }
+            )
+            continue
+
+        group_id = item.get("device_group_id")
+        enabled = item.get("enabled")
+        profile_id = item.get("profile_id")
+        expires_at = item.get("expires_at")
+        if not isinstance(group_id, str) or not group_id.strip():
+            warnings.append(
+                {
+                    "scope": "override",
+                    "code": "invalid_override",
+                    "message": f"Device override {index + 1} needs a device group ID.",
+                }
+            )
+            continue
+        group_id = group_id.strip()
+        if group_id not in group_ids:
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "unknown_override_group",
+                    "message": f"Device group {group_id} is not configured; dropping override.",
+                }
+            )
+            continue
+        if group_id in seen_groups:
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "duplicate_override",
+                    "message": f"Device group {group_id} has multiple overrides; keeping the first.",
+                }
+            )
+            continue
+        if not isinstance(enabled, bool):
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "invalid_override",
+                    "message": f"Device group {group_id} override must be enabled or disabled.",
+                }
+            )
+            continue
+        if enabled and (
+            not isinstance(profile_id, str)
+            or profile_id not in profiles_by_id
+            or profiles_by_id[profile_id]["device_group_id"] != group_id
+        ):
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "profile_id": profile_id if isinstance(profile_id, str) else None,
+                    "code": "unknown_override_profile",
+                    "message": f"Device group {group_id} override needs a configured profile; dropping override.",
+                }
+            )
+            continue
+        if not enabled:
+            profile_id = None
+        if not isinstance(expires_at, str):
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "invalid_override_expiry",
+                    "message": f"Device group {group_id} override needs an expiry time.",
+                }
+            )
+            continue
+        try:
+            expiry = datetime.fromisoformat(expires_at)
+        except ValueError:
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "invalid_override_expiry",
+                    "message": f"Device group {group_id} override has an invalid expiry time.",
+                }
+            )
+            continue
+        if expiry.tzinfo is None:
+            warnings.append(
+                {
+                    "scope": "override",
+                    "group_id": group_id,
+                    "code": "invalid_override_expiry",
+                    "message": f"Device group {group_id} override expiry must include a timezone.",
+                }
+            )
+            continue
+
+        seen_groups.add(group_id)
+        overrides.append(
+            {
+                "device_group_id": group_id,
+                "enabled": enabled,
+                "profile_id": profile_id,
+                "expires_at": expiry.astimezone(UTC).isoformat(),
+            }
+        )
+
+    return overrides, warnings
+
+
+def set_device_override(
+    overrides: Iterable[DeviceOverride],
+    profiles: list[DeviceProfile],
+    profile_id: str,
+    enabled: bool,
+    duration_hours: object,
+    *,
+    now: datetime | None = None,
+) -> list[DeviceOverride]:
+    """Return an updated override list with a timed group override set."""
+    profile = next(
+        (item for item in profiles if item["profile_id"] == profile_id), None
+    )
+    if profile is None:
+        raise DeviceConfigurationError(f"Profile {profile_id} is not configured.")
+    if not isinstance(enabled, bool):
+        raise DeviceConfigurationError("Override must be enabled or disabled.")
+    if isinstance(duration_hours, bool) or not isinstance(
+        duration_hours, (int, float)
+    ):
+        raise DeviceConfigurationError("Duration must be a number greater than zero.")
+    try:
+        duration = float(duration_hours)
+    except OverflowError as err:
+        raise DeviceConfigurationError("Duration is too large.") from err
+    if not math.isfinite(duration) or duration <= 0:
+        raise DeviceConfigurationError("Duration must be a number greater than zero.")
+
+    current_time = now or datetime.now(UTC)
+    if current_time.tzinfo is None:
+        raise DeviceConfigurationError("Current time must include a timezone.")
+    try:
+        expires_at = current_time + timedelta(hours=duration)
+    except OverflowError as err:
+        raise DeviceConfigurationError("Duration is too large.") from err
+
+    valid_overrides, _warnings = filter_valid_device_overrides(
+        list(overrides), profiles
+    )
+    group_id = profile["device_group_id"]
+    updated = [
+        override
+        for override in valid_overrides
+        if override["device_group_id"] != group_id
+        and datetime.fromisoformat(override["expires_at"]) > current_time
+    ]
+    updated.append(
+        {
+            "device_group_id": group_id,
+            "enabled": enabled,
+            "profile_id": profile_id if enabled else None,
+            "expires_at": expires_at.isoformat(),
+        }
+    )
+    return updated
+
+
+def update_overrides_for_group_changes(
+    overrides: Iterable[DeviceOverride],
+    profiles: list[DeviceProfile],
+    *,
+    deleted_group_ids: set[str],
+    deleted_preset_ids: set[str],
+    renamed_groups: dict[str, str],
+) -> list[DeviceOverride]:
+    """Rename or prune overrides to stay consistent with group/preset edits."""
+    rewritten: list[dict[str, Any]] = []
+    for override in overrides:
+        group_id = str(override.get("device_group_id") or "")
+        profile_id = override.get("profile_id")
+        if group_id in deleted_group_ids:
+            continue
+        if isinstance(profile_id, str) and (
+            profile_id in deleted_preset_ids
+            or any(profile_id.startswith(f"{gid}_") for gid in deleted_group_ids)
+        ):
+            continue
+
+        new_override = dict(override)
+        for old_id, new_id in renamed_groups.items():
+            if group_id == old_id:
+                new_override["device_group_id"] = new_id
+            elif group_id.startswith(f"{old_id}_"):
+                new_override["device_group_id"] = (
+                    f"{new_id}_{group_id[len(old_id) + 1:]}"
+                )
+            if isinstance(profile_id, str):
+                if profile_id == old_id:
+                    new_override["profile_id"] = new_id
+                elif profile_id.startswith(f"{old_id}_"):
+                    new_override["profile_id"] = (
+                        f"{new_id}_{profile_id[len(old_id) + 1:]}"
+                    )
+        rewritten.append(new_override)
+
+    valid_overrides, _warnings = filter_valid_device_overrides(rewritten, profiles)
+    return valid_overrides
+
+
 def validate_device_overrides(
     value: object, profiles: list[DeviceProfile]
 ) -> list[DeviceOverride]:
