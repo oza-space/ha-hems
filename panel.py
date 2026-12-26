@@ -25,6 +25,7 @@ from .coordinator import HemsCoordinator
 from .device_config import (
     DeviceConfigurationError,
     get_device_overrides,
+    get_group_id,
     options_with_device_override,
     validate_device_profiles,
     validate_device_profiles_against_groups,
@@ -124,18 +125,14 @@ def websocket_get_config(
         config_entry = hass.config_entries.async_get_entry(entry_id)
         if config_entry is None:
             continue
+        devices = list(coordinator.profiles)
+        variable_groups = list(coordinator.variable_groups)
         try:
-            devices = list(coordinator.profiles)
-            variable_groups = list(coordinator.variable_groups)
-            try:
-                overrides = get_device_overrides(dict(config_entry.options), devices)
-            except DeviceConfigurationError:
-                overrides = []
-            settings = dict(coordinator.settings)
-            entity_warnings = check_entity_health(hass, devices, variable_groups)
-        except (DeviceConfigurationError, SettingsConfigurationError) as err:
-            connection.send_error(msg["id"], "invalid_config", str(err))
-            return
+            overrides = get_device_overrides(dict(config_entry.options), devices)
+        except DeviceConfigurationError:
+            overrides = []
+        settings = dict(coordinator.settings)
+        entity_warnings = check_entity_health(hass, devices, variable_groups)
 
         entries.append(
             {
@@ -289,8 +286,8 @@ async def websocket_save_variable_groups(
     renamed_groups: dict[str, str] = {}
     if len(old_groups) == len(groups):
         for old_g, new_g in zip(old_groups, groups):
-            old_id = str(old_g.get("deviceId") or old_g.get("id") or "")
-            new_id = str(new_g.get("deviceId") or new_g.get("id") or "")
+            old_id = get_group_id(old_g)
+            new_id = get_group_id(new_g)
             if old_id and new_id and old_id != new_id:
                 renamed_groups[old_id] = new_id
 
@@ -575,6 +572,10 @@ def websocket_simulate(
 
     try:
         profiles = list(coordinator.profiles)
+        try:
+            overrides = get_device_overrides(dict(config_entry.options), profiles)
+        except DeviceConfigurationError:
+            overrides = []
         enabled_profile_ids = msg["enabled_profile_ids"]
         now = parse_simulation_datetime(
             msg["test_date"],
@@ -584,6 +585,7 @@ def websocket_simulate(
         simulation = simulate_scenario_until_stable(
             profiles,
             coordinator.settings["algorithm"],
+            overrides=overrides,
             previous_enabled_profile_ids=enabled_profile_ids,
             latitude=coordinator.latitude,
             longitude=coordinator.longitude,
@@ -627,10 +629,6 @@ def websocket_simulate_day(
             "entry_not_loaded",
             "The selected integration entry is not loaded.",
         )
-        return
-    config_entry = hass.config_entries.async_get_entry(entry_id)
-    if config_entry is None:
-        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
         return
 
     try:

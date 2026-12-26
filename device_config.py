@@ -11,15 +11,6 @@ from typing import Any, NotRequired, TypedDict
 
 _LOGGER = logging.getLogger(__name__)
 
-SUPPORTED_ENTITY_DOMAINS: tuple[str, ...] = (
-    "switch",
-    "input_boolean",
-    "automation",
-    "input_select",
-    "input_number",
-    "climate",
-)
-
 _ENTITY_ID_RE = re.compile(r"^([a-z_]+)\.([a-z0-9_]+)$")
 
 
@@ -58,8 +49,6 @@ class DeviceProfile(TypedDict):
     profile_id: str
     device_group_id: str
     max_power_kw: float
-    entity_id: NotRequired[str | None]
-    mode_value: NotRequired[str | int | float | None]
     enabled: NotRequired[bool]
 
 
@@ -302,61 +291,6 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
                 f"Device {profile_id} maximum power must be a number greater than zero."
             )
 
-        entity_id = item.get("entity_id")
-        if entity_id is not None:
-            if not isinstance(entity_id, str):
-                raise DeviceConfigurationError(
-                    f"Device {profile_id} entity_id must be a string or null."
-                )
-            entity_id = entity_id.strip()
-            if not entity_id:
-                entity_id = None
-            else:
-                match = _ENTITY_ID_RE.match(entity_id)
-                if match is None:
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} entity_id '{entity_id}' is not a valid entity ID."
-                    )
-                domain = match.group(1)
-                if domain not in SUPPORTED_ENTITY_DOMAINS:
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} domain '{domain}' is not supported. "
-                        f"Supported domains: {', '.join(SUPPORTED_ENTITY_DOMAINS)}."
-                    )
-
-        mode_value = item.get("mode_value")
-        if isinstance(mode_value, str):
-            mode_value = mode_value.strip()
-            if not mode_value:
-                mode_value = None
-        if mode_value is not None and isinstance(mode_value, bool):
-            raise DeviceConfigurationError(
-                f"Device {profile_id} mode_value must be a string or number."
-            )
-        if entity_id is not None:
-            domain = entity_id.split(".", 1)[0]
-            if domain == "input_number":
-                if mode_value is None:
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} bound to input_number requires a numeric mode_value."
-                    )
-                try:
-                    numeric_mode = float(mode_value)
-                except (TypeError, ValueError) as err:
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} mode_value for input_number must be numeric."
-                    ) from err
-                if not math.isfinite(numeric_mode):
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} mode_value must be finite."
-                    )
-                mode_value = numeric_mode
-            elif domain == "input_select":
-                if mode_value is None or not isinstance(mode_value, str) or not mode_value:
-                    raise DeviceConfigurationError(
-                        f"Device {profile_id} bound to input_select requires a non-empty option mode_value."
-                    )
-
         enabled = item.get("enabled", True)
         if not isinstance(enabled, bool):
             raise DeviceConfigurationError(
@@ -368,8 +302,6 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
                 "profile_id": profile_id,
                 "device_group_id": device_group_id,
                 "max_power_kw": normalized_power,
-                "entity_id": entity_id,
-                "mode_value": mode_value,
                 "enabled": enabled,
             }
         )
@@ -377,47 +309,13 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
     return profiles
 
 
-def match_unbound_profiles(
-    profiles: list[DeviceProfile],
-    existing_entity_ids: Iterable[str],
-) -> tuple[list[DeviceProfile], bool]:
-    """Best-effort migration matching for unbound profiles.
-
-    Never overwrites an explicitly configured entity_id. If a match is ambiguous
-    or missing, leaves entity_id as None.
-    """
-    candidates_by_object_id: dict[str, list[str]] = {}
-    for eid in existing_entity_ids:
-        match = _ENTITY_ID_RE.match(eid)
-        if match and match.group(1) in SUPPORTED_ENTITY_DOMAINS:
-            obj_id = match.group(2)
-            candidates_by_object_id.setdefault(obj_id, []).append(eid)
-
-    updated = False
-    result: list[DeviceProfile] = []
-    for profile in profiles:
-        if profile.get("entity_id"):
-            result.append(profile)
-            continue
-
-        pid_key = profile["profile_id"].lower()
-        group_key = profile["device_group_id"].lower()
-
-        matches = candidates_by_object_id.get(pid_key, [])
-        if not matches and group_key != pid_key:
-            matches = candidates_by_object_id.get(group_key, [])
-
-        if len(matches) == 1:
-            result.append({**profile, "entity_id": matches[0]})
-            updated = True
-        else:
-            result.append(profile)
-
-    return result, updated
-
-
 _ACTION_NAME_RE = re.compile(r"^([a-z_]+)\.([a-z0-9_]+)$")
 RESERVED_OFF_PRESET_NAME = "off"
+
+
+def get_group_id(group: Mapping[str, Any]) -> str:
+    """Return the normalized group identifier from a group mapping."""
+    return str(group.get("deviceId") or group.get("id") or "").strip()
 
 
 def format_preset_id(device_id: str, preset_name: str) -> str:
@@ -430,7 +328,7 @@ def parse_preset_id(
 ) -> tuple[str, str] | None:
     """Parse `<deviceId>_<name>` against configured groups, returning `(deviceId, name)` or None."""
     for group in variable_groups:
-        group_id = str(group.get("deviceId") or group.get("id") or "").strip()
+        group_id = get_group_id(group)
         if not group_id:
             continue
         prefix = f"{group_id}_"
@@ -441,16 +339,11 @@ def parse_preset_id(
     return None
 
 
-def parse_composite_device_id(device_id: str) -> tuple[str, str] | None:
-    """Parse legacy `<group_id>:<preset_name>` into `(group_id, preset_name)`, or None."""
-    if ":" not in device_id:
-        return None
-    group_id, preset_name = device_id.split(":", 1)
-    group_id = group_id.strip()
-    preset_name = preset_name.strip()
-    if not group_id or not preset_name:
-        return None
-    return group_id, preset_name
+def parse_group_profile_id(
+    profile_id: str, variable_groups: Iterable[Mapping[str, Any]]
+) -> tuple[str, str] | None:
+    """Parse a profile ID using configured variable device groups."""
+    return parse_preset_id(profile_id, variable_groups)
 
 
 def get_variable_groups(options: Mapping[str, Any]) -> list[VariableDeviceGroup]:
@@ -619,9 +512,7 @@ def validate_device_profiles_against_groups(
     groups_by_id = {group["deviceId"]: group for group in variable_groups}
     for profile in profiles:
         pid = profile["profile_id"]
-        parsed = parse_preset_id(pid, variable_groups)
-        if parsed is None:
-            parsed = parse_composite_device_id(pid)
+        parsed = parse_group_profile_id(pid, variable_groups)
         if parsed is None:
             _LOGGER.warning(
                 "Priority list references unknown preset '%s'.",

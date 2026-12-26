@@ -96,8 +96,6 @@ class TestYamlRoundTrip(unittest.TestCase):
                     "profile_id": "boiler",
                     "device_group_id": "boiler",
                     "max_power_kw": 2.2,
-                    "entity_id": "switch.boiler",
-                    "mode_value": None,
                     "enabled": True,
                 }
             ]
@@ -182,7 +180,6 @@ class TestCheckEntityHealth(unittest.TestCase):
                 "profile_id": "boiler",
                 "device_group_id": "boiler",
                 "max_power_kw": 2.2,
-                "entity_id": "switch.missing",
             }
         ]
         groups = [
@@ -194,7 +191,7 @@ class TestCheckEntityHealth(unittest.TestCase):
                         "actions": [
                             {
                                 "action": "switch.turn_off",
-                                "target": {"entity_id": "switch.existing"},
+                                "target": {"entity_id": "switch.missing"},
                             }
                         ],
                     },

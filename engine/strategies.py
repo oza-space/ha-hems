@@ -1,6 +1,6 @@
 """Debit strategies used by solar-surplus allocation."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from .models import AlgorithmConfig, SolarInput
@@ -9,6 +9,8 @@ from .models import AlgorithmConfig, SolarInput
 class DebitStrategy(Protocol):
     """Calculate usable debit from the current power balance."""
 
+    holds_on_transient_deficit: bool
+
     def calculate(
         self,
         input_data: SolarInput,
@@ -16,6 +18,22 @@ class DebitStrategy(Protocol):
         battery_set_for_charging: bool,
     ) -> float:
         """Return the adjusted power debit in kW."""
+
+    def update_deficit_state(
+        self,
+        active_groups: set[str],
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> None:
+        """Update any strategy-specific deficit timers for active groups."""
+
+    def can_shed_group(
+        self,
+        group_id: str,
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> bool:
+        """Return whether a group may be shed during a transient deficit."""
 
 
 def calculate_current_debit_kw(
@@ -51,6 +69,8 @@ def _not_below_export(debit_kw: float, input_data: SolarInput) -> float:
 class WeightedDebitStrategy:
     """Exponential smoothing strategy retained as the default."""
 
+    holds_on_transient_deficit = False
+
     def calculate(
         self,
         input_data: SolarInput,
@@ -74,16 +94,35 @@ class WeightedDebitStrategy:
         )
         return _not_below_export(weighted_debit_kw, input_data)
 
+    def update_deficit_state(
+        self,
+        active_groups: set[str],
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> None:
+        return None
+
+    def can_shed_group(
+        self,
+        group_id: str,
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> bool:
+        return True
+
 
 class PIDControllerStrategy:
     """PID-based debit control with bounded upward and downward slew rates."""
+
+    holds_on_transient_deficit = True
 
     def __init__(self) -> None:
         self._integral = 0.0
         self._previous_error: float | None = None
         self._previous_measurement_kw: float | None = None
+        self._last_current_debit_kw: float | None = None
         self._last_updated: datetime | None = None
-        self.predicted_debit_kw: float | None = None
+        self._deficit_since: dict[str, datetime] = {}
 
     def calculate(
         self,
@@ -94,6 +133,7 @@ class PIDControllerStrategy:
         current_debit_kw = calculate_current_debit_kw(
             input_data, config, battery_set_for_charging
         )
+        self._last_current_debit_kw = current_debit_kw
         previous_debit_kw = input_data.previous_weighted_debit_kw
         if previous_debit_kw < 0:
             self._integral = 0.0
@@ -116,7 +156,6 @@ class PIDControllerStrategy:
                 measured_trend_kw_per_minute
                 * config.pid_prediction_horizon_minutes
             )
-        self.predicted_debit_kw = predicted_debit_kw
         error = predicted_debit_kw - previous_debit_kw
         self._integral = max(
             -config.pid_integral_limit_kw,
@@ -153,6 +192,34 @@ class PIDControllerStrategy:
         self._previous_measurement_kw = current_debit_kw
         self._last_updated = input_data.now
         return round(proposed_debit_kw, config.debit_precision_digits)
+
+    def update_deficit_state(
+        self,
+        active_groups: set[str],
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> None:
+        if self._last_current_debit_kw is None:
+            return
+        for group_id in tuple(self._deficit_since):
+            if group_id not in active_groups:
+                self._deficit_since.pop(group_id)
+        if self._last_current_debit_kw < 0:
+            for group_id in active_groups:
+                self._deficit_since.setdefault(group_id, now)
+        elif self._last_current_debit_kw >= config.importing_power_threshold_kw:
+            self._deficit_since.clear()
+
+    def can_shed_group(
+        self,
+        group_id: str,
+        config: AlgorithmConfig,
+        now: datetime,
+    ) -> bool:
+        since = self._deficit_since.get(group_id)
+        return since is not None and now - since >= timedelta(
+            minutes=config.pid_deficit_persistence_minutes
+        )
 
 
 def create_debit_strategy(strategy: str) -> DebitStrategy:

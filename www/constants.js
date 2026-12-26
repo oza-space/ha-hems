@@ -7,7 +7,6 @@ export const ALGORITHM_FIELDS = [
   ["battery_charging_limit_kw", "Battery charging limit (kW)", 0],
   ["battery_state_threshold_percent", "Battery state threshold (%)", 0, 100],
   ["debit_mean_weight", "Debit smoothing weight", 0, 1],
-  ["exporting_power_threshold_kw", "Grid export threshold (kW)", 0],
   ["battery_charging_upper_percent", "Charging upper threshold (%)", 0, 100],
   ["battery_charging_lower_percent", "Charging lower threshold (%)", 0, 100],
   ["minimum_panel_production_percent", "Minimum panel direct-sun factor (%)", 0, 100],

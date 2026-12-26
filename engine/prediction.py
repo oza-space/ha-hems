@@ -4,7 +4,11 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
 
 from .models import SolarInput
-from .solar import panel_direct_sun_factor, solar_elevation_degrees
+from .solar import (
+    panel_direct_sun_factor,
+    refine_horizon_crossing,
+    solar_elevation_degrees,
+)
 
 
 class PredictedOutput(Protocol):
@@ -50,19 +54,14 @@ class ClearSkyPredictedOutput:
                 next_time.astimezone(local_now.tzinfo),
             )
             if next_elevation <= 0:
-                sunset_start = current
-                sunset_end = next_time
-                while (sunset_end - sunset_start).total_seconds() > 1:
-                    midpoint = sunset_start + (sunset_end - sunset_start) / 2
-                    if solar_elevation_degrees(
-                        input_data.latitude,
-                        input_data.longitude,
-                        midpoint.astimezone(local_now.tzinfo),
-                    ) > 0:
-                        sunset_start = midpoint
-                    else:
-                        sunset_end = midpoint
-                next_time = sunset_end
+                next_time = refine_horizon_crossing(
+                    current,
+                    next_time,
+                    input_data.latitude,
+                    input_data.longitude,
+                    local_now.tzinfo,
+                    rising=False,
+                )
                 next_factor = 0.0
             else:
                 next_factor = panel_direct_sun_factor(

@@ -1,7 +1,29 @@
 """Solar position and panel-facing direct-beam factor."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 import math
+
+
+def refine_horizon_crossing(
+    start: datetime,
+    end: datetime,
+    latitude: float,
+    longitude: float,
+    time_zone: tzinfo,
+    *,
+    rising: bool,
+) -> datetime:
+    """Binary-search a horizon crossing interval to one-second precision."""
+    while (end - start).total_seconds() > 1:
+        midpoint = start + (end - start) / 2
+        elevation = solar_elevation_degrees(
+            latitude, longitude, midpoint.astimezone(time_zone)
+        )
+        if (elevation > 0) == rising:
+            end = midpoint
+        else:
+            start = midpoint
+    return end
 
 
 def panel_direct_sun_factor(

@@ -74,16 +74,11 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         )
         self.data = SensorData(
             prevSolarDebitKw=0.0,
-            enabled_devices="[]",
             battery_set_for_charging=True,
             solar_production_time=False,
             enabled_profile_ids=[],
             enabled_device_power_kw=0.0,
         )
-        self.debit_kwt: float = 0.0
-        self.enabled_devices: str = "[]"
-        self.solar_production_time: bool = False
-        self.battery_set_for_charging: bool = True
         self.entry_id = config_entry.entry_id
         self.last_successful_update: datetime | None = None
         self._warned_power_units: set[tuple[str, object]] = set()
@@ -116,17 +111,13 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         )
 
     def update_overrides(self, options: dict) -> None:
-        """Rebuild the API engine with updated device overrides without reloading."""
+        """Update active overrides on the existing engine without resetting PID state."""
         try:
             device_overrides = get_device_overrides(options, self.profiles)
         except Exception as err:  # noqa: BLE001 - stale overrides must not break updates
             _LOGGER.warning("Ignoring invalid device_overrides update: %s", err)
             device_overrides = []
-        self.api = API(
-            self.profiles,
-            device_overrides,
-            AlgorithmConfig(**self.settings["algorithm"]),
-        )
+        self.api.update_overrides(device_overrides)
 
     @callback
     def async_track_sources(self) -> None:
@@ -181,11 +172,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         return value * scale
 
     async def _async_update_data(self) -> SensorData:
-        """Fetch data from API endpoint.
-
-        This is the place to pre-process the data to lookup tables
-        so entities can quickly look up their data.
-        """
+        """Recalculate device allocation from current sensor readings and apply actions."""
 
         if not self.enabled:
             last_updated = dt_util.now()
@@ -206,10 +193,6 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
 
         entities = self.settings["sensor_entities"]
         power_units = self.settings["power_units"]
-        pLoadKw = self.getPowerSensorValueKw(
-            entities["load_consumption_power"],
-            power_units["load_consumption_power"],
-        )
         pImportingKw = self.getPowerSensorValueKw(
             entities["import_from_grid_power"],
             power_units["import_from_grid_power"],
@@ -235,22 +218,17 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             longitude=self.longitude,
             panel_tilt_degrees=self.settings["panel_tilt_degrees"],
             now=now,
-            enabled_devices=self.enabled_devices,
-            pLoadKw=pLoadKw,
+            enabled_profile_ids=tuple(self.data.enabled_profile_ids),
             pImportingKw=pImportingKw,
             pExportingKw=pExportingKw,
             pBattery_charging=battery_charging,
             pBattery_discharging=battery_discharging,
             battery_state_percents=battery_state_percents,
-            prevSolarDebitKw=self.debit_kwt,
+            prevSolarDebitKw=self.data.prevSolarDebitKw,
         )
 
         previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
         self.data = self.api.calculateSensors(inputData)
-        self.debit_kwt = self.data.prevSolarDebitKw
-        self.enabled_devices = self.data.enabled_devices
-        self.solar_production_time = self.data.solar_production_time
-        self.battery_set_for_charging = self.data.battery_set_for_charging
         self.device_states = await self.actuator.apply(
             self.profiles,
             self.data.enabled_profile_ids,

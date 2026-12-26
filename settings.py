@@ -56,14 +56,6 @@ DEFAULT_SENSOR_ENTITIES = {
     "state_of_charge": "sensor.tpj2bm207x_state_of_charge",
 }
 
-LEGACY_SENSOR_ENTITY_KEYS = {"sun"}
-LEGACY_ALGORITHM_KEYS = {
-    "solar_window_start_hours",
-    "solar_window_end_hours",
-    "pid_enable_stability_minutes",
-    "pid_enable_power_margin_kw",
-}
-
 DEFAULT_SETTINGS = {
     "enabled": True,
     "power_units": DEFAULT_POWER_UNITS,
@@ -113,21 +105,7 @@ def options_with_settings(
         if key in ("sensor_entities", "algorithm", "power_units") and isinstance(
             setting, Mapping
         ):
-            legacy_keys = (
-                LEGACY_SENSOR_ENTITY_KEYS
-                if key == "sensor_entities"
-                else LEGACY_ALGORITHM_KEYS
-                if key == "algorithm"
-                else set()
-            )
-            merged_settings[key] = {
-                **current_settings[key],
-                **{
-                    setting_key: setting_value
-                    for setting_key, setting_value in setting.items()
-                    if setting_key not in legacy_keys
-                },
-            }
+            merged_settings[key] = {**current_settings[key], **setting}
         else:
             merged_settings[key] = setting
     return {**options, "settings": validate_settings(merged_settings)}
@@ -288,20 +266,10 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         else:
             normalized_algorithm[key] = normalized_number
 
-    fallback_power_unit = DEFAULT_POWER_UNIT
-    if "power_units" not in value and "power_scale" in value:
-        legacy_power_scale = _finite_number(value["power_scale"], "Power scale")
-        if legacy_power_scale <= 0:
-            raise SettingsConfigurationError("Power scale must be greater than zero.")
-        if math.isclose(legacy_power_scale, 1.0):
-            fallback_power_unit = "kW"
-        elif math.isclose(legacy_power_scale, 0.001):
-            fallback_power_unit = "W"
-
     if "power_units" in value:
         power_units = value["power_units"]
-    elif partial or "power_scale" in value:
-        power_units = {key: fallback_power_unit for key in POWER_SENSOR_KEYS}
+    elif partial:
+        power_units = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
     else:
         raise SettingsConfigurationError("Settings are missing required fields.")
 
@@ -312,7 +280,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not partial and missing_power_unit_fields:
         raise SettingsConfigurationError("Settings are missing required fields.")
 
-    normalized_power_units = {key: fallback_power_unit for key in POWER_SENSOR_KEYS}
+    normalized_power_units = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
     for key, unit in power_units.items():
         if key not in normalized_power_units:
             if partial:

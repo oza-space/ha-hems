@@ -13,7 +13,6 @@ class AlgorithmConfig:
     battery_charging_limit_kw: float = 1.5
     battery_state_threshold_percent: float = 30
     debit_mean_weight: float = 0.07
-    exporting_power_threshold_kw: float = 0.5
     battery_charging_upper_percent: float = 80
     battery_charging_lower_percent: float = 60
     minimum_panel_production_percent: float = 30
@@ -39,7 +38,6 @@ class AlgorithmConfig:
             self.battery_charging_limit_kw,
             self.battery_state_threshold_percent,
             self.debit_mean_weight,
-            self.exporting_power_threshold_kw,
             self.battery_charging_upper_percent,
             self.battery_charging_lower_percent,
             self.minimum_panel_production_percent,
@@ -64,7 +62,6 @@ class AlgorithmConfig:
         non_negative = (
             self.importing_power_threshold_kw,
             self.battery_charging_limit_kw,
-            self.exporting_power_threshold_kw,
             self.power_fit_tolerance_kw,
             self.pid_kp,
             self.pid_ki,

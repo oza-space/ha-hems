@@ -1,9 +1,9 @@
 """Solar surplus smoothing and battery-aware consumer allocation."""
 
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 import math
 
 from .models import (
@@ -15,12 +15,7 @@ from .models import (
 )
 from .prediction import ClearSkyPredictedOutput, PredictedOutput
 from .solar import panel_direct_sun_factor
-from .strategies import (
-    DebitStrategy,
-    PIDControllerStrategy,
-    calculate_current_debit_kw,
-    create_debit_strategy,
-)
+from .strategies import DebitStrategy, create_debit_strategy
 
 
 class HemsEngine:
@@ -48,12 +43,14 @@ class HemsEngine:
         self._profile_by_id = {
             profile.profile_id: profile for profile in self.profiles
         }
-        group_counts = Counter(profile.device_group_id for profile in self.profiles)
-        self._variable_groups = frozenset(
-            group_id for group_id, count in group_counts.items() if count > 1
-        )
+        profiles_by_group: dict[str, list[DeviceProfile]] = defaultdict(list)
+        for profile in self.profiles:
+            profiles_by_group[profile.device_group_id].append(profile)
+        self._profiles_by_group = {
+            group_id: tuple(group_profiles)
+            for group_id, group_profiles in profiles_by_group.items()
+        }
         self._battery_set_for_charging = True
-        self._deficit_since: dict[str, datetime] = {}
 
     def calculate(self, input_data: SolarInput) -> SolarOutput:
         """Return the next allocation state for the supplied measurements."""
@@ -67,14 +64,9 @@ class HemsEngine:
             self._battery_set_for_charging = result.battery_set_for_charging
             return result
 
-        locked_groups = {
+        locked_groups = frozenset(
             override.device_group_id for override in active_overrides
-        }
-        automatic_profiles = [
-            profile
-            for profile in self.profiles
-            if profile.device_group_id not in locked_groups
-        ]
+        )
         automatic_ids = tuple(
             profile_id
             for profile_id in input_data.enabled_profile_ids
@@ -84,18 +76,9 @@ class HemsEngine:
                 not in locked_groups
             )
         )
-        automatic_engine = HemsEngine(
-            automatic_profiles,
-            config=self.config,
-            predicted_output=self.predicted_output,
-            debit_strategy=self.debit_strategy,
-        )
-        automatic_engine._battery_set_for_charging = (
-            self._battery_set_for_charging
-        )
-        automatic_engine._deficit_since = self._deficit_since
-        automatic_result = automatic_engine._calculate_automatically(
-            replace(input_data, enabled_profile_ids=automatic_ids)
+        automatic_result = self._calculate_automatically(
+            replace(input_data, enabled_profile_ids=automatic_ids),
+            locked_groups=locked_groups,
         )
         self._battery_set_for_charging = (
             automatic_result.battery_set_for_charging
@@ -119,7 +102,20 @@ class HemsEngine:
             predicted_output_kwh=automatic_result.predicted_output_kwh,
         )
 
-    def _calculate_automatically(self, input_data: SolarInput) -> SolarOutput:
+    def _calculate_automatically(
+        self,
+        input_data: SolarInput,
+        locked_groups: frozenset[str] = frozenset(),
+    ) -> SolarOutput:
+        candidate_profiles = (
+            self.profiles
+            if not locked_groups
+            else tuple(
+                profile
+                for profile in self.profiles
+                if profile.device_group_id not in locked_groups
+            )
+        )
         solar_production_time = self._is_solar_production_time(
             input_data.latitude,
             input_data.longitude,
@@ -143,23 +139,26 @@ class HemsEngine:
         enabled_ids = self._normalize_enabled_profile_ids(
             input_data.enabled_profile_ids
         )
-        is_pid = isinstance(self.debit_strategy, PIDControllerStrategy)
-        current_debit_kw = calculate_current_debit_kw(
-            input_data, self.config, battery_set_for_charging
+        holds_on_transient_deficit = (
+            self.debit_strategy.holds_on_transient_deficit
         )
-        if is_pid:
-            self._refresh_deficit_timers(
-                enabled_ids, current_debit_kw, input_data.now
+        if holds_on_transient_deficit:
+            active_groups = {
+                self._profile_by_id[profile_id].device_group_id
+                for profile_id in enabled_ids
+            }
+            self.debit_strategy.update_deficit_state(
+                active_groups, self.config, input_data.now
             )
 
         if battery_charge_shortfall:
-            self._shed_one_profile(enabled_ids)
-            return self._output(
-                weighted_debit_kw,
-                enabled_ids,
-                battery_set_for_charging,
-                solar_production_time,
-                predicted_output_kwh,
+            self._shed_one_profile(candidate_profiles, enabled_ids)
+            return SolarOutput(
+                weighted_debit_kw=weighted_debit_kw,
+                enabled_profile_ids=tuple(enabled_ids),
+                battery_set_for_charging=battery_set_for_charging,
+                solar_production_time=solar_production_time,
+                predicted_output_kwh=predicted_output_kwh,
             )
 
         battery_state_low = (
@@ -167,22 +166,21 @@ class HemsEngine:
             <= self.config.battery_state_threshold_percent
         )
         if battery_state_low or weighted_debit_kw < 0:
-            if is_pid and not battery_state_low:
-                adjusted_groups = self._adjust_variable_power_modes(
-                    enabled_ids, weighted_debit_kw
-                )
-                if adjusted_groups:
-                    return self._output(
-                        weighted_debit_kw,
-                        enabled_ids,
-                        battery_set_for_charging,
-                        solar_production_time,
-                        predicted_output_kwh,
+            if holds_on_transient_deficit and not battery_state_low:
+                if self._adjust_variable_power_mode(
+                    candidate_profiles, enabled_ids, weighted_debit_kw
+                ):
+                    return SolarOutput(
+                        weighted_debit_kw=weighted_debit_kw,
+                        enabled_profile_ids=tuple(enabled_ids),
+                        battery_set_for_charging=battery_set_for_charging,
+                        solar_production_time=solar_production_time,
+                        predicted_output_kwh=predicted_output_kwh,
                     )
-            for profile_id in reversed(self._profile_by_id):
+            for profile in reversed(candidate_profiles):
+                profile_id = profile.profile_id
                 if profile_id not in enabled_ids:
                     continue
-                profile = self._profile_by_id[profile_id]
                 available_power_kw = weighted_debit_kw + profile.max_power_kw
                 lower_mode_id = self._get_lower_power_mode(
                     profile, available_power_kw
@@ -194,27 +192,27 @@ class HemsEngine:
                     weighted_debit_kw < 0 or battery_set_for_charging
                 )
                 if (
-                    is_pid
+                    holds_on_transient_deficit
                     and not battery_state_low
-                    and not self._has_persistent_deficit(
-                        profile.device_group_id, input_data.now
+                    and not self.debit_strategy.can_shed_group(
+                        profile.device_group_id, self.config, input_data.now
                     )
                 ):
                     should_shed = False
                 if should_shed:
                     enabled_ids.remove(profile_id)
                     break
-            return self._output(
-                weighted_debit_kw,
-                enabled_ids,
-                battery_set_for_charging,
-                solar_production_time,
-                predicted_output_kwh,
+            return SolarOutput(
+                weighted_debit_kw=weighted_debit_kw,
+                enabled_profile_ids=tuple(enabled_ids),
+                battery_set_for_charging=battery_set_for_charging,
+                solar_production_time=solar_production_time,
+                predicted_output_kwh=predicted_output_kwh,
             )
 
         devices_to_enable: list[str] = []
         device_to_add_found = False
-        for profile in self.profiles:
+        for profile in candidate_profiles:
             profile_id = profile.profile_id
             if profile_id in enabled_ids:
                 devices_to_enable.append(profile_id)
@@ -222,32 +220,20 @@ class HemsEngine:
             if device_to_add_found:
                 continue
 
-            required_power_kw = profile.max_power_kw
-            current_mode = self._get_current_mode(profile, enabled_ids)
-            if current_mode is not None:
-                if profile.device_group_id in self._variable_groups:
-                    continue
-                current_mode_id, current_mode_profile = current_mode
-                if current_mode_profile.max_power_kw > profile.max_power_kw:
-                    continue
-                required_power_kw -= current_mode_profile.max_power_kw
-                if weighted_debit_kw >= required_power_kw:
-                    devices_to_enable.append(profile_id)
-                    while current_mode_id in enabled_ids:
-                        enabled_ids.remove(current_mode_id)
-                    while current_mode_id in devices_to_enable:
-                        devices_to_enable.remove(current_mode_id)
-                    device_to_add_found = True
-                    continue
+            if self._get_current_mode(profile, enabled_ids) is not None:
+                continue
 
-            if weighted_debit_kw >= required_power_kw:
+            if weighted_debit_kw >= profile.max_power_kw:
                 devices_to_enable.append(profile_id)
                 device_to_add_found = True
                 continue
 
             required_difference_kw = profile.max_power_kw - weighted_debit_kw
             profiles_to_switch_off = self._switch_off_unprioritized_to_fit(
-                profile_id, enabled_ids, required_difference_kw
+                candidate_profiles,
+                profile_id,
+                enabled_ids,
+                required_difference_kw,
             )
             if profiles_to_switch_off:
                 for profile_id_to_switch_off in profiles_to_switch_off:
@@ -256,55 +242,29 @@ class HemsEngine:
                 device_to_add_found = True
 
         if not device_to_add_found and weighted_debit_kw >= 0:
-            self._adjust_variable_power_modes(
-                devices_to_enable, weighted_debit_kw
+            self._adjust_variable_power_mode(
+                candidate_profiles, devices_to_enable, weighted_debit_kw
             )
 
-        return self._output(
-            weighted_debit_kw,
-            devices_to_enable,
-            battery_set_for_charging,
-            solar_production_time,
-            predicted_output_kwh,
+        return SolarOutput(
+            weighted_debit_kw=weighted_debit_kw,
+            enabled_profile_ids=tuple(devices_to_enable),
+            battery_set_for_charging=battery_set_for_charging,
+            solar_production_time=solar_production_time,
+            predicted_output_kwh=predicted_output_kwh,
         )
 
-    def _refresh_deficit_timers(
+    def _adjust_variable_power_mode(
         self,
+        candidate_profiles: tuple[DeviceProfile, ...],
         enabled_ids: list[str],
-        current_debit_kw: float,
-        now: datetime,
-    ) -> None:
-        active_groups = {
-            self._profile_by_id[profile_id].device_group_id
-            for profile_id in enabled_ids
-        }
-        for group_id in tuple(self._deficit_since):
-            if group_id not in active_groups:
-                self._deficit_since.pop(group_id)
-        if current_debit_kw < 0:
-            for group_id in active_groups:
-                self._deficit_since.setdefault(group_id, now)
-        elif current_debit_kw >= self.config.importing_power_threshold_kw:
-            self._deficit_since.clear()
-
-    def _has_persistent_deficit(self, group_id: str, now: datetime) -> bool:
-        since = self._deficit_since.get(group_id)
-        return since is not None and now - since >= timedelta(
-            minutes=self.config.pid_deficit_persistence_minutes
-        )
-
-    def _adjust_variable_power_modes(
-        self, enabled_ids: list[str], debit_kw: float
-    ) -> set[str]:
-        """Quickly select a fitting mode for one currently active variable device."""
-        for profile in reversed(self.profiles):
+        debit_kw: float,
+    ) -> bool:
+        """Select a fitting mode for one currently active variable device."""
+        for profile in reversed(candidate_profiles):
             if profile.profile_id not in enabled_ids:
                 continue
-            group_profiles = [
-                candidate
-                for candidate in self.profiles
-                if candidate.device_group_id == profile.device_group_id
-            ]
+            group_profiles = self._profiles_by_group[profile.device_group_id]
             if len(group_profiles) < 2:
                 continue
 
@@ -330,8 +290,8 @@ class HemsEngine:
             enabled_ids[enabled_ids.index(profile.profile_id)] = (
                 best_mode.profile_id
             )
-            return {profile.device_group_id}
-        return set()
+            return True
+        return False
 
     def _normalize_enabled_profile_ids(
         self, enabled_profile_ids: Sequence[str]
@@ -381,21 +341,18 @@ class HemsEngine:
         )
         return predicted_output_kwh < required_kwh
 
-    def _shed_one_profile(self, enabled_ids: list[str]) -> None:
-        for profile_id in reversed(self._profile_by_id):
+    def _shed_one_profile(
+        self,
+        candidate_profiles: tuple[DeviceProfile, ...],
+        enabled_ids: list[str],
+    ) -> None:
+        for profile in reversed(candidate_profiles):
+            profile_id = profile.profile_id
             if profile_id not in enabled_ids:
                 continue
-            profile = self._profile_by_id[profile_id]
-            lower_modes = [
-                candidate
-                for candidate in self.profiles
-                if candidate.device_group_id == profile.device_group_id
-                and candidate.max_power_kw < profile.max_power_kw
-                and candidate.profile_id not in enabled_ids
-            ]
-            if lower_modes:
-                next_mode = max(lower_modes, key=lambda mode: mode.max_power_kw)
-                enabled_ids[enabled_ids.index(profile_id)] = next_mode.profile_id
+            lower_mode_id = self._get_lower_power_mode(profile)
+            if lower_mode_id is not None:
+                enabled_ids[enabled_ids.index(profile_id)] = lower_mode_id
             else:
                 enabled_ids.remove(profile_id)
             return
@@ -431,35 +388,43 @@ class HemsEngine:
         return direct_sun_percent >= self.config.minimum_panel_production_percent
 
     def _get_lower_power_mode(
-        self, concerned_profile: DeviceProfile, available_power_kw: float
+        self,
+        concerned_profile: DeviceProfile,
+        available_power_kw: float | None = None,
     ) -> str | None:
-        lower_modes: list[DeviceProfile] = []
-        for profile in self.profiles:
-            if (
-                profile.profile_id == concerned_profile.profile_id
-                or profile.device_group_id != concerned_profile.device_group_id
-                or profile.max_power_kw >= concerned_profile.max_power_kw
-                or profile.max_power_kw
-                > available_power_kw + self.config.power_fit_tolerance_kw
-            ):
-                continue
-            lower_modes.append(profile)
+        max_allowed_kw = (
+            None
+            if available_power_kw is None
+            else available_power_kw + self.config.power_fit_tolerance_kw
+        )
+        lower_modes = [
+            profile
+            for profile in self._profiles_by_group[
+                concerned_profile.device_group_id
+            ]
+            if profile.profile_id != concerned_profile.profile_id
+            and profile.max_power_kw < concerned_profile.max_power_kw
+            and (
+                max_allowed_kw is None or profile.max_power_kw <= max_allowed_kw
+            )
+        ]
         if not lower_modes:
             return None
         return max(lower_modes, key=lambda mode: mode.max_power_kw).profile_id
 
     def _switch_off_unprioritized_to_fit(
         self,
+        candidate_profiles: tuple[DeviceProfile, ...],
         concerned_profile_id: str,
         enabled_ids: list[str],
         required_difference_kw: float,
     ) -> list[str]:
         profiles_to_switch_off: list[str] = []
-        for profile_id in reversed(self._profile_by_id):
+        for profile in reversed(candidate_profiles):
+            profile_id = profile.profile_id
             if profile_id == concerned_profile_id:
                 break
             if profile_id in enabled_ids:
-                profile = self._profile_by_id[profile_id]
                 profiles_to_switch_off.append(profile_id)
                 required_difference_kw -= profile.max_power_kw
             if required_difference_kw <= self.config.power_fit_tolerance_kw:
@@ -469,26 +434,9 @@ class HemsEngine:
     def _get_current_mode(
         self, concerned_profile: DeviceProfile, enabled_ids: list[str]
     ) -> tuple[str, DeviceProfile] | None:
-        for profile in self.profiles:
-            if (
-                profile.profile_id in enabled_ids
-                and profile.device_group_id == concerned_profile.device_group_id
-            ):
+        for profile in self._profiles_by_group[
+            concerned_profile.device_group_id
+        ]:
+            if profile.profile_id in enabled_ids:
                 return profile.profile_id, profile
         return None
-
-    @staticmethod
-    def _output(
-        weighted_debit_kw: float,
-        enabled_ids: list[str],
-        battery_set_for_charging: bool,
-        solar_production_time: bool,
-        predicted_output_kwh: float | None = None,
-    ) -> SolarOutput:
-        return SolarOutput(
-            weighted_debit_kw=weighted_debit_kw,
-            enabled_profile_ids=tuple(enabled_ids),
-            battery_set_for_charging=battery_set_for_charging,
-            solar_production_time=solar_production_time,
-            predicted_output_kwh=predicted_output_kwh,
-        )
