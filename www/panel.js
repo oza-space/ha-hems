@@ -159,7 +159,10 @@ class HemsPanel extends HTMLElement {
           }
           entry.available = true;
           entry.last_updated = event.data.last_updated;
-          if (this._activeTab === "priorities" || this._activeTab === "devices") {
+          if (
+            entry.entry_id === this._selectedEntryId &&
+            this._activeTab === "priorities"
+          ) {
             this._render();
           }
         },
