@@ -25,6 +25,13 @@ if "homeassistant" not in sys.modules:
     sys.modules["homeassistant.config_entries"] = ha_ce
     sys.modules["homeassistant.core"] = ha_core
 
+from datetime import UTC, datetime
+
+from hems.device_config import (
+    filter_valid_device_overrides,
+    set_device_override,
+    update_overrides_for_group_changes,
+)
 from hems.device_storage import (
     _flatten_debit_controllers,
     _load_yaml_sync,
@@ -123,21 +130,35 @@ class TestYamlRoundTrip(unittest.TestCase):
                     ],
                 }
             ]
-            _save_yaml_sync(path, devices, groups)
-            loaded_settings, loaded_devices, loaded_groups, warnings = _load_yaml_sync(
-                path
-            )
+            overrides = [
+                {
+                    "device_group_id": "boiler",
+                    "enabled": True,
+                    "profile_id": "boiler",
+                    "expires_at": "2026-12-26T20:00:00+00:00",
+                }
+            ]
+            _save_yaml_sync(path, devices, groups, device_overrides=overrides)
+            (
+                loaded_settings,
+                loaded_devices,
+                loaded_groups,
+                loaded_overrides,
+                warnings,
+            ) = _load_yaml_sync(path)
             self.assertIsNone(loaded_settings)
             self.assertEqual(warnings, [])
             self.assertEqual(loaded_devices, devices)
             self.assertEqual(loaded_groups, groups)
+            self.assertEqual(loaded_overrides, overrides)
 
     def test_load_missing_file_returns_warning_without_raising(self) -> None:
         path = Path("C:/nonexistent_dir_for_test/missing.yaml")
-        settings, devices, groups, warnings = _load_yaml_sync(path)
+        settings, devices, groups, overrides, warnings = _load_yaml_sync(path)
         self.assertIsNone(settings)
         self.assertEqual(devices, [])
         self.assertEqual(groups, [])
+        self.assertEqual(overrides, [])
         self.assertEqual(warnings[0]["code"], "yaml_read_error")
 
 
@@ -224,6 +245,89 @@ class TestCheckEntityHealth(unittest.TestCase):
         self.assertNotIn("max_power_kw", dev)
         self.assertEqual(dev["profile_id"], "car_1")
         self.assertEqual(dev["device_group_id"], "car")
+
+
+class TestDeviceOverrides(unittest.TestCase):
+    def test_filter_valid_device_overrides_drops_only_invalid_entries(self) -> None:
+        profiles = [
+            {"profile_id": "car_1", "device_group_id": "car"},
+            {"profile_id": "boiler_on", "device_group_id": "boiler"},
+        ]
+        raw = [
+            {
+                "device_group_id": "deleted_group",
+                "enabled": True,
+                "profile_id": "deleted_group_on",
+                "expires_at": "2026-12-26T20:00:00+00:00",
+            },
+            {
+                "device_group_id": "car",
+                "enabled": True,
+                "profile_id": "car_1",
+                "expires_at": "2026-12-26T20:00:00+00:00",
+            },
+        ]
+        valid, warnings = filter_valid_device_overrides(raw, profiles)
+        self.assertEqual(len(valid), 1)
+        self.assertEqual(valid[0]["device_group_id"], "car")
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]["code"], "unknown_override_group")
+
+    def test_set_device_override_prunes_expired_and_replaces_same_group(self) -> None:
+        profiles = [
+            {"profile_id": "car_1", "device_group_id": "car"},
+            {"profile_id": "boiler_on", "device_group_id": "boiler"},
+        ]
+        now = datetime(2026, 12, 26, 18, 0, tzinfo=UTC)
+        existing = [
+            {
+                "device_group_id": "boiler",
+                "enabled": True,
+                "profile_id": "boiler_on",
+                "expires_at": "2026-12-26T17:00:00+00:00",
+            },
+            {
+                "device_group_id": "car",
+                "enabled": True,
+                "profile_id": "car_1",
+                "expires_at": "2026-12-26T19:00:00+00:00",
+            },
+        ]
+        updated = set_device_override(existing, profiles, "car_1", False, 1.0, now=now)
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["device_group_id"], "car")
+        self.assertFalse(updated[0]["enabled"])
+        self.assertIsNone(updated[0]["profile_id"])
+        self.assertEqual(updated[0]["expires_at"], "2026-12-26T19:00:00+00:00")
+
+    def test_update_overrides_for_group_changes_renames_and_prunes(self) -> None:
+        profiles = [
+            {"profile_id": "ev_1", "device_group_id": "ev"},
+        ]
+        existing = [
+            {
+                "device_group_id": "car",
+                "enabled": True,
+                "profile_id": "car_1",
+                "expires_at": "2026-12-26T20:00:00+00:00",
+            },
+            {
+                "device_group_id": "boiler",
+                "enabled": True,
+                "profile_id": "boiler_on",
+                "expires_at": "2026-12-26T20:00:00+00:00",
+            },
+        ]
+        updated = update_overrides_for_group_changes(
+            existing,
+            profiles,
+            deleted_group_ids={"boiler"},
+            deleted_preset_ids=set(),
+            renamed_groups={"car": "ev"},
+        )
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["device_group_id"], "ev")
+        self.assertEqual(updated[0]["profile_id"], "ev_1")
 
 
 if __name__ == "__main__":

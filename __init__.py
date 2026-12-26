@@ -31,9 +31,13 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Home Energy Management System Integration from a config entry."""
 
-    settings, devices, variable_groups, _warnings = await async_load_or_migrate_device_config(
-        hass, configEntry
-    )
+    (
+        settings,
+        devices,
+        variable_groups,
+        device_overrides,
+        _warnings,
+    ) = await async_load_or_migrate_device_config(hass, configEntry)
 
     coordinator = HemsCoordinator(
         hass,
@@ -41,6 +45,7 @@ async def async_setup_entry(
         settings=settings,
         profiles=devices,
         variable_groups=variable_groups,
+        device_overrides=device_overrides,
     )
 
     await coordinator.async_config_entry_first_refresh()
@@ -65,9 +70,6 @@ async def _async_update_listener(
 ) -> None:
     """Handle config options update."""
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
-    if domain_data.get("skip_next_reload"):
-        domain_data["skip_next_reload"] = False
-        return
     domain_data["reloading"] = True
     try:
         await hass.config_entries.async_reload(config_entry.entry_id)

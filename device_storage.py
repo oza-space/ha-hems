@@ -17,9 +17,11 @@ from .device_config import (
     _ACTION_NAME_RE,
     _ENTITY_ID_RE,
     RESERVED_OFF_PRESET_NAME,
+    DeviceOverride,
     DeviceProfile,
     VariableDeviceGroup,
     default_device_profiles,
+    filter_valid_device_overrides,
     get_group_id,
     parse_group_profile_id,
 )
@@ -40,6 +42,7 @@ def _load_yaml_sync(
     list[dict[str, Any]],
     list[dict[str, Any]],
     list[dict[str, Any]],
+    list[dict[str, Any]],
 ]:
     """Read and leniently parse the YAML file. Never raises on content errors."""
     warnings: list[dict[str, Any]] = []
@@ -55,7 +58,7 @@ def _load_yaml_sync(
                 "message": f"Failed to read {path.name}: {err}",
             }
         )
-        return None, [], [], warnings
+        return None, [], [], [], warnings
 
     if not isinstance(data, dict):
         warnings.append(
@@ -65,7 +68,7 @@ def _load_yaml_sync(
                 "message": f"{path.name} must contain a YAML mapping.",
             }
         )
-        return None, [], [], warnings
+        return None, [], [], [], warnings
 
     raw_settings = data.get("settings")
     settings: dict[str, Any] | None = None
@@ -108,7 +111,20 @@ def _load_yaml_sync(
             }
         )
 
-    return settings, devices, variable_groups, warnings
+    raw_overrides = data.get("device_overrides", [])
+    if isinstance(raw_overrides, list):
+        overrides = [item for item in raw_overrides if isinstance(item, dict)]
+    else:
+        overrides = []
+        warnings.append(
+            {
+                "scope": "file",
+                "code": "invalid_overrides_list",
+                "message": "'device_overrides' in YAML must be a list.",
+            }
+        )
+
+    return settings, devices, variable_groups, overrides, warnings
 
 
 def _flatten_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
@@ -173,8 +189,9 @@ def _save_yaml_sync(
     devices: list[DeviceProfile] | list[dict[str, Any]],
     variable_groups: list[VariableDeviceGroup] | list[dict[str, Any]],
     settings: dict[str, Any] | None = None,
+    device_overrides: list[DeviceOverride] | list[dict[str, Any]] | None = None,
 ) -> None:
-    """Atomically write settings and device configuration to the standalone YAML file."""
+    """Atomically write settings, device configuration, and overrides to YAML."""
     payload: dict[str, Any] = {
         "version": INTEGRATION_CONFIG_VERSION,
     }
@@ -184,6 +201,8 @@ def _save_yaml_sync(
         "variable_groups": variable_groups,
         "priorities": devices,
     }
+    if device_overrides is not None:
+        payload["device_overrides"] = list(device_overrides)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_suffix(f"{path.suffix}.tmp")
     content = yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
@@ -278,8 +297,14 @@ def _normalize_group_lenient(item: dict[str, Any], index: int) -> dict[str, Any]
 async def async_load_or_migrate_device_config(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
-) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load settings and device config from YAML, or migrate from legacy entry.options.
+) -> tuple[
+    dict[str, Any],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[DeviceOverride],
+    list[dict[str, Any]],
+]:
+    """Load settings, device config, and overrides from YAML, or migrate legacy options.
 
     If `hems_config.yaml` already exists, it always takes precedence
     (preserving configuration across integration reinstalls).
@@ -288,9 +313,13 @@ async def async_load_or_migrate_device_config(
     path = get_devices_yaml_path(hass)
 
     if await hass.async_add_executor_job(path.exists):
-        raw_settings, raw_devices, raw_groups, file_warnings = await hass.async_add_executor_job(
-            _load_yaml_sync, path
-        )
+        (
+            raw_settings,
+            raw_devices,
+            raw_groups,
+            raw_overrides,
+            file_warnings,
+        ) = await hass.async_add_executor_job(_load_yaml_sync, path)
         variable_groups = [
             _normalize_group_lenient(g, i) for i, g in enumerate(raw_groups)
         ]
@@ -314,8 +343,23 @@ async def async_load_or_migrate_device_config(
                 settings = get_settings(config_entry.options)
         else:
             settings = get_settings(config_entry.options)
+
+        override_source = (
+            raw_overrides
+            if raw_overrides
+            else config_entry.options.get("device_overrides", [])
+        )
+        device_overrides, override_warnings = filter_valid_device_overrides(
+            override_source, devices
+        )
         entity_warnings = check_entity_health(hass, devices, variable_groups)
-        return settings, devices, variable_groups, [*file_warnings, *entity_warnings]
+        return (
+            settings,
+            devices,
+            variable_groups,
+            device_overrides,
+            [*file_warnings, *override_warnings, *entity_warnings],
+        )
 
     # Legacy migration path: YAML does not exist yet
     options = dict(config_entry.options)
@@ -338,14 +382,31 @@ async def async_load_or_migrate_device_config(
     else:
         variable_groups = []
 
+    device_overrides, override_warnings = filter_valid_device_overrides(
+        options.get("device_overrides", []), devices
+    )
+
     try:
-        await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
+        await hass.async_add_executor_job(
+            _save_yaml_sync,
+            path,
+            devices,
+            variable_groups,
+            settings,
+            device_overrides,
+        )
         _LOGGER.info("Migrated Home Energy Management System configuration to %s", path)
     except Exception as err:  # noqa: BLE001 - do not block startup on write failure
         _LOGGER.warning("Could not write migrated config to %s: %s", path, err)
 
     entity_warnings = check_entity_health(hass, devices, variable_groups)
-    return settings, devices, variable_groups, entity_warnings
+    return (
+        settings,
+        devices,
+        variable_groups,
+        device_overrides,
+        [*override_warnings, *entity_warnings],
+    )
 
 
 async def async_save_device_config(
@@ -353,10 +414,18 @@ async def async_save_device_config(
     devices: list[DeviceProfile] | list[dict[str, Any]],
     variable_groups: list[VariableDeviceGroup] | list[dict[str, Any]],
     settings: dict[str, Any] | None = None,
+    device_overrides: list[DeviceOverride] | list[dict[str, Any]] | None = None,
 ) -> None:
-    """Persist validated settings, devices, and variable groups to the YAML file."""
+    """Persist validated settings, devices, variable groups, and overrides to YAML."""
     path = get_devices_yaml_path(hass)
-    await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
+    await hass.async_add_executor_job(
+        _save_yaml_sync,
+        path,
+        devices,
+        variable_groups,
+        settings,
+        device_overrides,
+    )
 
 
 def check_entity_health(

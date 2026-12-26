@@ -19,7 +19,12 @@ from .const import (
     STATUS_UPDATE_EVENT,
     UPDATE_COOLDOWN_SECONDS,
 )
-from .device_config import get_device_overrides, get_device_profiles, get_variable_groups
+from .device_config import (
+    DeviceOverride,
+    filter_valid_device_overrides,
+    get_device_profiles,
+    get_variable_groups,
+)
 from .settings import (
     AUTO_POWER_UNIT,
     POWER_UNIT_SCALES,
@@ -44,6 +49,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         settings: dict | None = None,
         profiles: list[dict] | None = None,
         variable_groups: list[dict] | None = None,
+        device_overrides: list[DeviceOverride] | None = None,
     ) -> None:
         """Initialize the coordinator."""
         settings = (
@@ -99,45 +105,58 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             SimulatedActuator() if self.dry_run_mode else HomeAssistantActuator(hass)
         )
         self.device_states: dict[str, dict] = {}
-        try:
-            device_overrides = get_device_overrides(options, self.profiles)
-        except Exception as err:  # noqa: BLE001 - stale overrides must not block startup
-            _LOGGER.warning("Ignoring invalid device_overrides on startup: %s", err)
-            device_overrides = []
+        raw_overrides = (
+            device_overrides
+            if device_overrides is not None
+            else options.get("device_overrides", [])
+        )
+        valid_overrides, override_warnings = filter_valid_device_overrides(
+            raw_overrides, self.profiles
+        )
+        for warning in override_warnings:
+            _LOGGER.warning("Override warning on startup: %s", warning["message"])
+        self.device_overrides: list[DeviceOverride] = valid_overrides
         self.api = API(
             self.profiles,
-            device_overrides,
+            self.device_overrides,
             AlgorithmConfig(**self.settings["algorithm"]),
             variable_groups=self.variable_groups,
         )
 
-    def update_overrides(self, options: dict) -> None:
+    def update_overrides(self, overrides: list[DeviceOverride]) -> None:
         """Update active overrides on the existing engine without resetting PID state."""
-        try:
-            device_overrides = get_device_overrides(options, self.profiles)
-        except Exception as err:  # noqa: BLE001 - stale overrides must not break updates
-            _LOGGER.warning("Ignoring invalid device_overrides update: %s", err)
-            device_overrides = []
-        self.api.update_overrides(device_overrides)
+        valid_overrides, override_warnings = filter_valid_device_overrides(
+            overrides, self.profiles
+        )
+        for warning in override_warnings:
+            _LOGGER.warning("Override warning on update: %s", warning["message"])
+        self.device_overrides = valid_overrides
+        self.api.update_overrides(self.device_overrides)
 
     def update_profiles(
         self,
         profiles: list[dict],
         variable_groups: list[dict] | None = None,
+        device_overrides: list[DeviceOverride] | None = None,
     ) -> None:
-        """Update profiles (and optionally variable groups) and rebuild the engine."""
+        """Update profiles (and optionally groups/overrides) and rebuild the engine."""
         self.profiles = list(profiles)
         if variable_groups is not None:
             self.variable_groups = list(variable_groups)
-        options = dict(self.config_entry.options)
-        try:
-            device_overrides = get_device_overrides(options, self.profiles)
-        except Exception as err:  # noqa: BLE001 - stale overrides must not break updates
-            _LOGGER.warning("Ignoring invalid device_overrides update: %s", err)
-            device_overrides = []
+        raw_overrides = (
+            device_overrides
+            if device_overrides is not None
+            else self.device_overrides
+        )
+        valid_overrides, override_warnings = filter_valid_device_overrides(
+            raw_overrides, self.profiles
+        )
+        for warning in override_warnings:
+            _LOGGER.warning("Override warning on profile update: %s", warning["message"])
+        self.device_overrides = valid_overrides
         self.api = API(
             self.profiles,
-            device_overrides,
+            self.device_overrides,
             AlgorithmConfig(**self.settings["algorithm"]),
             variable_groups=self.variable_groups,
         )

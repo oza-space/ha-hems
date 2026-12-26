@@ -23,13 +23,13 @@
 ### 1.3 Setup, Reload, Unload, Remove (`__init__.py`)
 
 - `async_setup_entry`:
-  1. Calls `async_load_or_migrate_device_config(hass, configEntry)` -> `(settings, devices, variable_groups, _warnings)`.
-  2. Instantiates `HemsCoordinator(hass, configEntry, settings=..., profiles=..., variable_groups=...)`.
+  1. Calls `async_load_or_migrate_device_config(hass, configEntry)` -> `(settings, devices, variable_groups, device_overrides, _warnings)`.
+  2. Instantiates `HemsCoordinator(hass, configEntry, settings=..., profiles=..., variable_groups=..., device_overrides=...)`.
   3. Calls `await coordinator.async_config_entry_first_refresh()` then `coordinator.async_track_sources()`.
   4. Stores `HemsRuntimeData(coordinator)` on `configEntry.runtime_data` and registers `_async_update_listener`.
   5. Registers coordinator in `hass.data["hems"]["coordinators"][entry_id]`.
   6. Calls `await async_register_panel(hass)`.
-- `_async_update_listener`: if `hass.data["hems"].get("skip_next_reload")` is truthy, resets it to `False` and returns without reloading (used by `websocket_set_device_override` to avoid resetting PID/engine state). Otherwise reloads the config entry under `reloading = True`.
+- `_async_update_listener`: reloads the config entry under `reloading = True`.
 - `async_unload_entry`: shuts down coordinator and removes it from `hass.data["hems"]["coordinators"]`.
 - `async_remove_entry`: removes the sidebar panel when no coordinators remain loaded.
 
@@ -152,12 +152,14 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
 ### 4.5 Validation (`device_config.py` & `settings.py`)
 
 - **Variable Device Groups, Profiles & Preset IDs:** See [variable-device-group-ai.md](./variable-device-group-ai.md#2-save-time-validation-device_configpy).
-- **Overrides (`validate_device_overrides`, `options_with_device_override`):**
-  - **Stored in `config_entry.options["device_overrides"]`**, not `hems_config.yaml`.
+- **Overrides (`validate_device_overrides`, `filter_valid_device_overrides`, `set_device_override`, `update_overrides_for_group_changes`):**
+  - Stored in `hems_config.yaml` under `device_overrides` (migrated from legacy `config_entry.options["device_overrides"]` if absent).
+  - Invalid entries are dropped individually with warnings on load rather than invalidating the whole list.
   - At most one override per `device_group_id`; `group_id` must exist in configured profiles.
   - Enabled overrides require a configured `profile_id` belonging to that group; disabled overrides normalize `profile_id` to `None`.
   - `expires_at` must be timezone-aware ISO-8601 (normalized to UTC on validation).
-  - `options_with_device_override` prunes expired overrides and replaces any existing override for the same group.
+  - `set_device_override` prunes expired overrides and replaces any existing override for the same group.
+  - `update_overrides_for_group_changes` renames or prunes overrides atomically when groups or presets change.
 - **Settings (`validate_settings`, `resolve_coordinates`):**
   - Enforces all `AlgorithmConfig` constraints, finite positive `state_of_charge_scale` and `override_duration_hours`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
   - `resolve_coordinates` priority: explicit `(lat, lon)` in settings → HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
@@ -179,7 +181,7 @@ Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `
 | `hems/save_devices` | `entry_id`, `devices` | Strict validates profiles & group refs (warns on unknown, rejects `off`), writes YAML, calls `coordinator.update_profiles(profiles)`, schedules refresh. Returns `{}`. |
 | `hems/save_variable_groups` | `entry_id`, `variable_groups` | Strict validates groups, handles group renames/deletions and removed presets (see [variable-device-group-ai.md](./variable-device-group-ai.md#3-rename--delete-semantics-panelpy)), writes YAML, calls `coordinator.update_profiles(profiles, groups)`, schedules refresh. Returns `{"entity_warnings": ..., "devices": ...}`. |
 | `hems/save_settings` | `entry_id`, `settings` | Merges into `coordinator.settings`, validates, writes YAML, **reloads the config entry** (resets PID state). Returns `{}`. |
-| `hems/set_device_override` | `entry_id`, `profile_id`, `enabled`, `hours` | Validates & saves override to `config_entry.options` with `skip_next_reload=True`, immediately runs `coordinator.actuator.apply(...)` for that profile, calls `coordinator.update_overrides(options)` (preserves PID state), schedules refresh. Returns `{}`. |
+| `hems/set_device_override` | `entry_id`, `profile_id`, `enabled`, `hours` | Validates & saves override to `hems_config.yaml`, immediately runs `coordinator.actuator.apply(...)` for that profile, calls `coordinator.update_overrides(overrides)` (preserves PID state), schedules refresh. Returns `{}`. |
 | `hems/apply_device_action` | `entry_id`, `profile_id`, `enabled` | Immediately runs `coordinator.actuator.apply(...)` for that profile without changing overrides or priorities. Returns `{}`. |
 | `hems/simulate_day` | `entry_id`, `test_date`, `weather_profile`, `battery_soc_percent`, `extra_load_kw?` | Runs `simulate_day` **without** overrides. Returns `date`, `weather_profile`, `samples`, `summary`. |
 
