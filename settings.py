@@ -16,7 +16,6 @@ from .engine import AlgorithmConfig
 
 
 POWER_SENSOR_KEYS = (
-    "load_consumption_power",
     "import_from_grid_power",
     "export_to_grid_power",
     "battery_charging_power",
@@ -48,7 +47,6 @@ def detect_power_scale(unit_of_measurement: object) -> float | None:
     return _DETECTED_POWER_UNIT_SCALES.get(unit_of_measurement.strip())
 
 DEFAULT_SENSOR_ENTITIES = {
-    "load_consumption_power": "sensor.tpj2bm207x_load_consumption_power",
     "import_from_grid_power": "sensor.tpj2bm207x_import_from_grid_power",
     "export_to_grid_power": "sensor.tpj2bm207x_export_to_grid_power",
     "battery_charging_power": "sensor.tpj2bm207x_battery_charging_power",
