@@ -470,6 +470,7 @@ async def websocket_set_device_override(
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
     domain_data["skip_next_reload"] = True
     hass.config_entries.async_update_entry(config_entry, options=options)
+    coordinator.update_overrides(options)
     hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
 
