@@ -23,7 +23,7 @@ from .strategies import (
 )
 
 
-class SolAssistant:
+class HemsEngine:
     """Calculate consumer profiles from solar production and battery state."""
 
     def __init__(
@@ -84,17 +84,17 @@ class SolAssistant:
                 not in locked_groups
             )
         )
-        automatic_assistant = SolAssistant(
+        automatic_engine = HemsEngine(
             automatic_profiles,
             config=self.config,
             predicted_output=self.predicted_output,
             debit_strategy=self.debit_strategy,
         )
-        automatic_assistant._battery_set_for_charging = (
+        automatic_engine._battery_set_for_charging = (
             self._battery_set_for_charging
         )
-        automatic_assistant._deficit_since = self._deficit_since
-        automatic_result = automatic_assistant._calculate_automatically(
+        automatic_engine._deficit_since = self._deficit_since
+        automatic_result = automatic_engine._calculate_automatically(
             replace(input_data, enabled_profile_ids=automatic_ids)
         )
         self._battery_set_for_charging = (

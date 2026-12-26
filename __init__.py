@@ -1,4 +1,4 @@
-"""The Solar excess energy assistant."""
+"""The Home Energy Management System (HEMS) integration."""
 
 from __future__ import annotations
 

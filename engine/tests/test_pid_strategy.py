@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from engine import (
     AlgorithmConfig,
     DeviceProfile,
-    SolAssistant,
+    HemsEngine,
     SolarInput,
 )
 
@@ -43,7 +43,7 @@ class PIDStrategyTests(unittest.TestCase):
         )
 
     def test_pid_slew_limits_both_directions_during_cloud_fluctuations(self) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [],
             config=AlgorithmConfig(
                 debit_strategy="pid",
@@ -57,7 +57,7 @@ class PIDStrategyTests(unittest.TestCase):
         )
         previous = 4.0
         for minute, export_kw in enumerate((0, 8, 0, 8), start=1):
-            result = assistant.calculate(
+            result = engine.calculate(
                 self.make_input(
                     export_to_grid_kw=export_kw,
                     previous_weighted_debit_kw=previous,
@@ -70,12 +70,12 @@ class PIDStrategyTests(unittest.TestCase):
             previous = result.weighted_debit_kw
 
     def test_pid_ramps_up_from_negative_debit_instead_of_jumping_to_export(self) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [],
             config=AlgorithmConfig(debit_strategy="pid"),
         )
 
-        result = assistant.calculate(
+        result = engine.calculate(
             self.make_input(
                 export_to_grid_kw=5,
                 previous_weighted_debit_kw=-1,
@@ -85,7 +85,7 @@ class PIDStrategyTests(unittest.TestCase):
         self.assertEqual(result.weighted_debit_kw, 0.15)
 
     def test_pid_enables_device_when_weighted_debit_covers_its_power(self) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [DeviceProfile("heater", "heater", 0.25)],
             config=AlgorithmConfig(
                 debit_strategy="pid",
@@ -97,7 +97,7 @@ class PIDStrategyTests(unittest.TestCase):
             ),
         )
 
-        result = assistant.calculate(self.make_input(export_to_grid_kw=1))
+        result = engine.calculate(self.make_input(export_to_grid_kw=1))
 
         self.assertEqual(result.weighted_debit_kw, 1)
         self.assertEqual(result.enabled_profile_ids, ("heater",))
@@ -105,7 +105,7 @@ class PIDStrategyTests(unittest.TestCase):
     def test_pid_holds_during_brief_import_and_sheds_after_persistent_deficit(
         self,
     ) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [DeviceProfile("heater", "heater", 1)],
             config=AlgorithmConfig(
                 debit_strategy="pid",
@@ -116,7 +116,7 @@ class PIDStrategyTests(unittest.TestCase):
                 pid_deficit_persistence_minutes=2,
             ),
         )
-        first = assistant.calculate(
+        first = engine.calculate(
             self.make_input(
                 import_from_grid_kw=0.5,
                 previous_weighted_debit_kw=0.1,
@@ -125,7 +125,7 @@ class PIDStrategyTests(unittest.TestCase):
         )
         self.assertEqual(first.enabled_profile_ids, ("heater",))
 
-        after_persistence = assistant.calculate(
+        after_persistence = engine.calculate(
             self.make_input(
                 import_from_grid_kw=0.5,
                 previous_weighted_debit_kw=first.weighted_debit_kw,
@@ -141,12 +141,12 @@ class PIDStrategyTests(unittest.TestCase):
             DeviceProfile("medium", "variable", 1.4),
             DeviceProfile("high", "variable", 2.5),
         ]
-        assistant = SolAssistant(
+        engine = HemsEngine(
             profiles,
             config=AlgorithmConfig(debit_strategy="pid"),
         )
 
-        transient_deficit = assistant.calculate(
+        transient_deficit = engine.calculate(
             self.make_input(
                 import_from_grid_kw=0.5,
                 previous_weighted_debit_kw=1.0,
@@ -156,7 +156,7 @@ class PIDStrategyTests(unittest.TestCase):
         self.assertEqual(transient_deficit.enabled_profile_ids, ("high",))
         self.assertGreater(transient_deficit.weighted_debit_kw, 0)
 
-        upgraded = assistant.calculate(
+        upgraded = engine.calculate(
             self.make_input(
                 export_to_grid_kw=1.5,
                 previous_weighted_debit_kw=transient_deficit.weighted_debit_kw,
@@ -169,7 +169,7 @@ class PIDStrategyTests(unittest.TestCase):
     def test_weighted_strategy_does_not_downshift_on_transient_current_deficit(
         self,
     ) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [
                 DeviceProfile("low", "variable", 0.5),
                 DeviceProfile("medium", "variable", 1.4),
@@ -177,7 +177,7 @@ class PIDStrategyTests(unittest.TestCase):
             ]
         )
 
-        result = assistant.calculate(
+        result = engine.calculate(
             self.make_input(
                 import_from_grid_kw=0.5,
                 previous_weighted_debit_kw=1.0,

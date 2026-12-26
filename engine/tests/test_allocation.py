@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine import AlgorithmConfig, DeviceProfile, SolAssistant, SolarInput
+from engine import AlgorithmConfig, DeviceProfile, HemsEngine, SolarInput
 
 
 class AllocationTests(unittest.TestCase):
@@ -37,8 +37,8 @@ class AllocationTests(unittest.TestCase):
             now=datetime(2026, 3, 20, 12, tzinfo=UTC),
         )
 
-    def make_assistant(self, boiler_power_kw: float = 2.2) -> SolAssistant:
-        return SolAssistant(
+    def make_engine(self, boiler_power_kw: float = 2.2) -> HemsEngine:
+        return HemsEngine(
             [
                 DeviceProfile("car1", "car", 1.4),
                 DeviceProfile("car19", "car", 9.05),
@@ -50,14 +50,14 @@ class AllocationTests(unittest.TestCase):
     def test_other_device_is_enabled_before_upgrading_variable_mode(
         self,
     ) -> None:
-        result = self.make_assistant().calculate(self.make_input(7.65))
+        result = self.make_engine().calculate(self.make_input(7.65))
 
         self.assertEqual(result.enabled_profile_ids, ("car1", "boiler"))
 
     def test_variable_mode_upgrades_when_no_other_device_can_use_surplus(
         self,
     ) -> None:
-        result = self.make_assistant(boiler_power_kw=8).calculate(
+        result = self.make_engine(boiler_power_kw=8).calculate(
             self.make_input(7.65)
         )
 
@@ -66,9 +66,9 @@ class AllocationTests(unittest.TestCase):
     def test_variable_mode_uses_surplus_left_after_enabling_another_device(
         self,
     ) -> None:
-        assistant = self.make_assistant()
-        first = assistant.calculate(self.make_input(10.0))
-        second = assistant.calculate(
+        engine = self.make_engine()
+        first = engine.calculate(self.make_input(10.0))
+        second = engine.calculate(
             self.make_input(7.8, first.enabled_profile_ids)
         )
 
@@ -78,7 +78,7 @@ class AllocationTests(unittest.TestCase):
     def test_higher_priority_profile_sheds_only_lowest_priority_device_needed(
         self,
     ) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [
                 DeviceProfile("boiler", "boiler", 2.2),
                 DeviceProfile("pump", "pump", 1.5),
@@ -87,7 +87,7 @@ class AllocationTests(unittest.TestCase):
             config=AlgorithmConfig(minimum_panel_production_percent=0),
         )
 
-        result = assistant.calculate(
+        result = engine.calculate(
             self.make_input(0.5, ("pump", "car"))
         )
 
@@ -96,7 +96,7 @@ class AllocationTests(unittest.TestCase):
     def test_pid_priority_replacement_sheds_lower_priority_loads(
         self,
     ) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [
                 DeviceProfile("boiler", "boiler", 2.2),
                 DeviceProfile("pump", "pump", 1.5),
@@ -108,14 +108,14 @@ class AllocationTests(unittest.TestCase):
             ),
         )
 
-        result = assistant.calculate(
+        result = engine.calculate(
             self.make_input(0.5, ("pump", "car"))
         )
 
         self.assertEqual(result.enabled_profile_ids, ("boiler",))
 
     def test_variable_mode_switch_uses_weighted_debit(self) -> None:
-        assistant = SolAssistant(
+        engine = HemsEngine(
             [
                 DeviceProfile("car1", "car", 0.5),
                 DeviceProfile("car2", "car", 1.4),
@@ -124,7 +124,7 @@ class AllocationTests(unittest.TestCase):
             config=AlgorithmConfig(minimum_panel_production_percent=0),
         )
 
-        result = assistant.calculate(
+        result = engine.calculate(
             self.make_input(
                 0,
                 import_from_grid_kw=0.5,
