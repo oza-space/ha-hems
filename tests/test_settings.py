@@ -89,6 +89,18 @@ class TestSettingsValidation(unittest.TestCase):
             with self.assertRaises(SettingsConfigurationError):
                 validate_settings(settings)
 
+    def test_validate_settings_sensor_unavailable_timeout(self) -> None:
+        settings = default_settings()
+        self.assertEqual(settings["sensor_unavailable_timeout_seconds"], 300.0)
+        settings["sensor_unavailable_timeout_seconds"] = 0
+        self.assertEqual(validate_settings(settings)["sensor_unavailable_timeout_seconds"], 0.0)
+        settings["sensor_unavailable_timeout_seconds"] = -1
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+        settings["sensor_unavailable_timeout_seconds"] = True
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
     def test_validate_settings_rejects_invalid_booleans(self) -> None:
         for key in ("enabled", "dry_run_mode"):
             settings = default_settings()

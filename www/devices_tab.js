@@ -15,6 +15,14 @@ export function renderDevices(panel, content) {
       ),
     );
   }
+  if (panel._entry.sensor_warnings?.length) {
+    content.append(
+      panel._notice(
+        `⚠️ ${panel._entry.sensor_warnings.join(" | ")}`,
+        "error",
+      ),
+    );
+  }
   content.append(panel._statusCard());
   const entityWarnings = panel._entry.entity_warnings || [];
   if (entityWarnings.length > 0) {

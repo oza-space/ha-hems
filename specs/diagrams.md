@@ -72,23 +72,35 @@ sequenceDiagram
     participant DEV as HA Devices
     participant UI as HemsPanel
 
-    S->>C: State change event (debounced)
+    S->>C: State change event (debounced) or fallback probe
     C->>C: Read and scale power (kW) and SOC (%)
-    C->>A: calculateSensors(SolInputData)
-    A->>E: calculate(StateInput)
-    E->>E: Filter active manual overrides
-    E->>E: Check solar window and clear-sky forecast
-    E->>D: calculate(input, config, charging_mode)
-    D-->>E: debit_kw
-    E-->>A: StateOutput (debit, enabled_profile_ids, charging_mode)
-    A-->>C: SensorData
-    C->>ACT: apply(profiles, enabled_ids, previous_ids, variable_groups)
-    alt Live mode
-        ACT->>DEV: Call HA services (idempotent)
-    else Dry run mode
-        ACT->>ACT: Record actions in memory
+    alt Any required sensor unavailable or invalid
+        C->>C: Track unavailable_since and set sensor_warnings
+        alt Elapsed below sensor_unavailable_timeout_seconds
+            C->>C: Skip calculation, hold last state and PID state
+        else Elapsed at or above sensor_unavailable_timeout_seconds
+            C->>ACT: Shed all managed devices once (if not yet shed)
+            ACT->>DEV: Turn off active devices
+        end
+        C-->>UI: Fire STATUS_UPDATE_EVENT (with sensor_warnings)
+    else All sensors healthy or recovered
+        C->>C: Clear outage timer and sensor_warnings
+        C->>A: calculateSensors(SolInputData)
+        A->>E: calculate(StateInput)
+        E->>E: Filter active manual overrides
+        E->>E: Check solar window and clear-sky forecast
+        E->>D: calculate(input, config, charging_mode)
+        D-->>E: debit_kw
+        E-->>A: StateOutput (debit, enabled_profile_ids, charging_mode)
+        A-->>C: SensorData
+        C->>ACT: apply(profiles, enabled_ids, previous_ids, variable_groups)
+        alt Live mode
+            ACT->>DEV: Call HA services (idempotent)
+        else Dry run mode
+            ACT->>ACT: Record actions in memory
+        end
+        C-->>UI: Fire STATUS_UPDATE_EVENT (empty sensor_warnings)
     end
-    C-->>UI: Fire STATUS_UPDATE_EVENT
 ```
 
 ## 3. Engine Decision Flow (`HemsEngine.calculate`)

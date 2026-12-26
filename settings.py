@@ -56,11 +56,14 @@ DEFAULT_SENSOR_ENTITIES = {
     "state_of_charge": "sensor.tpj2bm207x_state_of_charge",
 }
 
+DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS = 300.0
+
 DEFAULT_SETTINGS = {
     "enabled": True,
     "power_units": DEFAULT_POWER_UNITS,
     "state_of_charge_scale": 1.0,
     "override_duration_hours": 0.5,
+    "sensor_unavailable_timeout_seconds": DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
     "dry_run_mode": False,
     "latitude": None,
     "longitude": None,
@@ -314,6 +317,18 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
             "Override duration must be greater than zero."
         )
 
+    sensor_unavailable_timeout_seconds = _finite_number(
+        value.get(
+            "sensor_unavailable_timeout_seconds",
+            defaults["sensor_unavailable_timeout_seconds"],
+        ),
+        "Sensor unavailable timeout",
+    )
+    if sensor_unavailable_timeout_seconds < 0:
+        raise SettingsConfigurationError(
+            "Sensor unavailable timeout must be zero or greater."
+        )
+
     enabled = value.get("enabled", defaults["enabled"])
     if not isinstance(enabled, bool):
         raise SettingsConfigurationError("Enabled must be a boolean.")
@@ -350,6 +365,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         "power_units": normalized_power_units,
         "state_of_charge_scale": state_of_charge_scale,
         "override_duration_hours": override_duration,
+        "sensor_unavailable_timeout_seconds": sensor_unavailable_timeout_seconds,
         "dry_run_mode": dry_run_mode,
         "latitude": latitude,
         "longitude": longitude,
