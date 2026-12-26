@@ -134,6 +134,10 @@ export const PANEL_STYLES = `
   .manual-control p { margin: 6px 0 12px; }
   tr.enabled-device-row { background: color-mix(in srgb, var(--success-color, #2e7d32) 14%, transparent); }
   tr.enabled-device-row td { color: var(--success-color, #2e7d32); }
+  tr.override-on-row { background: color-mix(in srgb, var(--success-color, #2e7d32) 14%, transparent); }
+  tr.override-on-row td { color: var(--success-color, #2e7d32); }
+  tr.override-off-row { background: color-mix(in srgb, var(--error-color, #b3261e) 12%, transparent); }
+  tr.override-off-row td { color: var(--error-color, #b3261e); }
   .table-wrap { overflow-x: auto; }
   select, input[type="text"], input[type="number"], input[type="date"] { box-sizing: border-box; padding: 9px; border: 1px solid var(--divider-color); border-radius: 5px; background: var(--card-background-color); color: var(--primary-text-color); }
   ha-entity-picker { width: 100%; }

@@ -41,10 +41,44 @@ export function renderPriorities(panel, content) {
     }
   }
 
+  if (panel._overrideExpiryTimer) {
+    clearTimeout(panel._overrideExpiryTimer);
+    panel._overrideExpiryTimer = null;
+  }
+  const now = Date.now();
+  let nextExpiryMs = Infinity;
+  const activeOverrides = (panel._entry.device_overrides || []).filter((item) => {
+    const expiresMs = new Date(item.expires_at).getTime();
+    if (expiresMs > now) {
+      if (expiresMs < nextExpiryMs) {
+        nextExpiryMs = expiresMs;
+      }
+      return true;
+    }
+    return false;
+  });
+  if (Number.isFinite(nextExpiryMs)) {
+    const delay = Math.max(0, nextExpiryMs - now) + 50;
+    panel._overrideExpiryTimer = setTimeout(() => {
+      panel._overrideExpiryTimer = null;
+      panel._render();
+    }, Math.min(delay, 2147483647));
+  }
+
   (panel._entry.devices || []).forEach((profile, index) => {
     const row = document.createElement("tr");
     const isPermEnabled = profile.enabled !== false;
-    if (!isPermEnabled) {
+    const activeOverride = activeOverrides.find((item) =>
+      item.enabled
+        ? item.profile_id === profile.profile_id
+        : item.device_group_id === profile.device_group_id ||
+          item.profile_id === profile.profile_id,
+    );
+    if (activeOverride) {
+      row.classList.add(
+        activeOverride.enabled ? "override-on-row" : "override-off-row",
+      );
+    } else if (!isPermEnabled) {
       row.style.opacity = "0.55";
     }
 
