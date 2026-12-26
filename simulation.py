@@ -147,7 +147,6 @@ def simulate_day(
     charging_kwh = 0.0
     discharging_kwh = 0.0
     profile_transitions = 0
-    profile_by_id = {profile["profile_id"]: profile for profile in profiles}
     day_start, day_end = _local_day_bounds(test_date, time_zone)
     sunrise, sunset = _solar_cutoffs(
         day_start, day_end, latitude, longitude, time_zone
