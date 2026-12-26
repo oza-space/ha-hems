@@ -15,7 +15,7 @@ The panel displays a header, configuration selector (when multiple entries exist
 
 ## Live Updates
 
-The panel subscribes to `hems_status_updated` events and automatically refreshes the **Priorities** and **Devices** tabs when live status changes. The active tab is remembered in browser `sessionStorage`.
+The panel subscribes to `hems_status_updated` events and automatically refreshes the **Priorities** tab when live status changes. On the **Devices** tab, live status is cached in memory without re-rendering so unsaved edits are preserved; the updated status is displayed on the next save, tab switch, or reload. The active tab is remembered in browser `sessionStorage`.
 
 ---
 
