@@ -89,6 +89,11 @@ async def async_unload_entry(
         domain_data = hass.data.get(DOMAIN, {})
         coordinators = domain_data.get("coordinators", {})
         coordinators.pop(entry.entry_id, None)
-        if not coordinators and not domain_data.get("reloading"):
-            async_remove_panel(hass)
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HemsConfigEntry) -> None:
+    """Remove the sidebar panel when the last config entry is deleted."""
+    domain_data = hass.data.get(DOMAIN, {})
+    if not domain_data.get("coordinators"):
+        async_remove_panel(hass)
