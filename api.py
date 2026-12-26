@@ -1,7 +1,9 @@
 """Compatibility adapter from Home Assistant data to the domain library."""
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from .engine import (
     AlgorithmConfig,
@@ -11,7 +13,11 @@ from .engine import (
     SolarInput,
 )
 
-from .device_config import DeviceOverride, DeviceProfile
+from .device_config import (
+    DeviceOverride,
+    DeviceProfile,
+    build_preset_power_map,
+)
 
 
 @dataclass
@@ -50,7 +56,9 @@ class API:
         profiles: list[DeviceProfile],
         overrides: list[DeviceOverride] | None = None,
         config: AlgorithmConfig | None = None,
+        variable_groups: Iterable[Mapping[str, Any]] | None = None,
     ) -> None:
+        preset_power = build_preset_power_map(variable_groups or ())
         active_profiles = [
             profile for profile in profiles if profile.get("enabled", True)
         ]
@@ -58,7 +66,7 @@ class API:
             DomainDeviceProfile(
                 profile_id=profile["profile_id"],
                 device_group_id=profile["device_group_id"],
-                max_power_kw=profile["max_power_kw"],
+                max_power_kw=preset_power.get(profile["profile_id"], 0.0),
             )
             for profile in active_profiles
         ]
@@ -73,7 +81,8 @@ class API:
         ]
         self._engine = HemsEngine(domain_profiles, domain_overrides, config)
         self._profile_power_by_id = {
-            profile["profile_id"]: profile["max_power_kw"] for profile in profiles
+            profile["profile_id"]: preset_power.get(profile["profile_id"], 0.0)
+            for profile in profiles
         }
 
     def update_overrides(self, overrides: list[DeviceOverride] | None = None) -> None:

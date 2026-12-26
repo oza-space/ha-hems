@@ -44,9 +44,25 @@ class TestParseSimulationDatetime(unittest.TestCase):
 
 class TestSimulateScenario(unittest.TestCase):
     def setUp(self) -> None:
+        self.variable_groups = [
+            {
+                "deviceId": "boiler",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "on", "max_power_kw": 2.2, "actions": []},
+                ],
+            },
+            {
+                "deviceId": "pump",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "on", "max_power_kw": 1.5, "actions": []},
+                ],
+            },
+        ]
         self.profiles = [
-            {"profile_id": "boiler", "device_group_id": "boiler", "max_power_kw": 2.2},
-            {"profile_id": "pump", "device_group_id": "pump", "max_power_kw": 1.5},
+            {"profile_id": "boiler_on", "device_group_id": "boiler"},
+            {"profile_id": "pump_on", "device_group_id": "pump"},
         ]
         self.config = asdict(
             AlgorithmConfig(minimum_panel_production_percent=0)
@@ -57,6 +73,7 @@ class TestSimulateScenario(unittest.TestCase):
         result = simulate_scenario(
             self.profiles,
             self.config,
+            variable_groups=self.variable_groups,
             latitude=50.0,
             longitude=0.0,
             panel_tilt_degrees=32.0,
@@ -67,7 +84,7 @@ class TestSimulateScenario(unittest.TestCase):
         )
         self.assertEqual(result["battery_charging_kw"], 0.0)
         self.assertEqual(result["export_to_grid_kw"], 8.0)
-        self.assertIn("boiler", result["enabled_profile_ids"])
+        self.assertIn("boiler_on", result["enabled_profile_ids"])
 
     def test_rejects_naive_datetime_and_unknown_profile(self) -> None:
         with self.assertRaises(ValueError):
@@ -100,6 +117,7 @@ class TestSimulateScenario(unittest.TestCase):
         result = simulate_scenario_until_stable(
             self.profiles,
             self.config,
+            variable_groups=self.variable_groups,
             latitude=50.0,
             longitude=0.0,
             panel_tilt_degrees=32.0,

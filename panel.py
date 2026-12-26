@@ -625,6 +625,7 @@ def websocket_simulate(
         simulation = simulate_scenario_until_stable(
             profiles,
             coordinator.settings["algorithm"],
+            variable_groups=coordinator.variable_groups,
             overrides=overrides,
             previous_enabled_profile_ids=enabled_profile_ids,
             latitude=coordinator.latitude,
@@ -683,6 +684,7 @@ def websocket_simulate_day(
         simulation = simulate_day(
             profiles,
             coordinator.settings["algorithm"],
+            variable_groups=coordinator.variable_groups,
             latitude=coordinator.latitude,
             longitude=coordinator.longitude,
             panel_tilt_degrees=coordinator.settings["panel_tilt_degrees"],

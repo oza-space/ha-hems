@@ -479,7 +479,7 @@ export function renderDryRunResults(panel) {
     const powerKw =
       presetMeta?.maxPowerKw !== undefined && presetMeta?.maxPowerKw !== null
         ? presetMeta.maxPowerKw
-        : profile.max_power_kw;
+        : 0;
     const cells = [
       String(index + 1),
       profile.profile_id,

@@ -95,7 +95,6 @@ class TestYamlRoundTrip(unittest.TestCase):
                 {
                     "profile_id": "boiler",
                     "device_group_id": "boiler",
-                    "max_power_kw": 2.2,
                     "enabled": True,
                 }
             ]
@@ -146,11 +145,11 @@ class TestYamlRoundTrip(unittest.TestCase):
 class TestLenientNormalization(unittest.TestCase):
     def test_normalize_device_lenient_handles_bad_values(self) -> None:
         normalized = _normalize_device_lenient(
-            {"profile_id": "", "max_power_kw": -5, "enabled": "yes"},
+            {"profile_id": "", "enabled": "yes"},
             0,
         )
         self.assertEqual(normalized["profile_id"], "unknown_1")
-        self.assertEqual(normalized["max_power_kw"], 1.0)
+        self.assertNotIn("max_power_kw", normalized)
         self.assertTrue(normalized["enabled"])
 
     def test_normalize_group_lenient_skips_non_dict_entries(self) -> None:
@@ -179,7 +178,6 @@ class TestCheckEntityHealth(unittest.TestCase):
             {
                 "profile_id": "boiler",
                 "device_group_id": "boiler",
-                "max_power_kw": 2.2,
             }
         ]
         groups = [
@@ -209,32 +207,24 @@ class TestCheckEntityHealth(unittest.TestCase):
         self.assertIn("empty_actions", codes)
         self.assertIn("missing_entity", codes)
 
-    def test_normalize_device_resolves_power_from_preset(self) -> None:
+    def test_normalize_device_drops_legacy_max_power_kw(self) -> None:
         groups = [
             {
                 "deviceId": "car",
                 "presets": [
                     {"name": "off", "actions": []},
                     {"name": "1", "max_power_kw": 1.4, "actions": []},
-                    {"name": "2", "max_power_kw": 1.62, "actions": []},
                 ],
             }
         ]
-        # Missing max_power_kw in priority should resolve from preset
-        dev1 = _normalize_device_lenient(
-            {"profile_id": "car_1", "device_group_id": "car"},
+        dev = _normalize_device_lenient(
+            {"profile_id": "car_1", "device_group_id": "car", "max_power_kw": 9.9},
             0,
             variable_groups=groups,
         )
-        self.assertEqual(dev1["max_power_kw"], 1.4)
-
-        # Stale default max_power_kw (1.0) in priority should use preset value (1.62)
-        dev2 = _normalize_device_lenient(
-            {"profile_id": "car_2", "device_group_id": "car", "max_power_kw": 1.0},
-            1,
-            variable_groups=groups,
-        )
-        self.assertEqual(dev2["max_power_kw"], 1.62)
+        self.assertNotIn("max_power_kw", dev)
+        self.assertEqual(dev["profile_id"], "car_1")
+        self.assertEqual(dev["device_group_id"], "car")
 
 
 if __name__ == "__main__":

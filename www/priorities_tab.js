@@ -36,7 +36,7 @@ export function renderPriorities(panel, content) {
       const presetId = `${groupId}_${preset.name}`;
       if (!availablePresets.includes(presetId)) {
         availablePresets.push(presetId);
-        presetMeta.set(presetId, { max_power_kw: preset.max_power_kw, group_id: groupId });
+        presetMeta.set(presetId, { group_id: groupId });
       }
     }
   }
@@ -260,18 +260,11 @@ export function renderPriorities(panel, content) {
       const presetId = addSelect.value;
       if (!presetId) return;
       const meta = presetMeta.get(presetId) || {};
-      const maxPower =
-        typeof meta.max_power_kw === "number" && meta.max_power_kw > 0
-          ? meta.max_power_kw
-          : 1.0;
       const nextDevices = [
         ...(panel._entry.devices || []),
         {
           profile_id: presetId,
           device_group_id: meta.group_id || presetId,
-          max_power_kw: maxPower,
-          entity_id: null,
-          mode_value: null,
           enabled: true,
         },
       ];

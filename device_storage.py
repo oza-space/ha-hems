@@ -191,34 +191,6 @@ def _save_yaml_sync(
     os.replace(tmp_path, path)
 
 
-def _resolve_preset_max_power_kw(
-    profile_id: str,
-    variable_groups: list[dict[str, Any]] | None,
-) -> float | None:
-    """Look up max_power_kw from the matching preset in variable_groups."""
-    if not variable_groups:
-        return None
-    parsed = parse_group_profile_id(profile_id, variable_groups)
-    if parsed is None:
-        return None
-    group_id, preset_name = parsed
-    for group in variable_groups:
-        gid = get_group_id(group)
-        if gid != group_id:
-            continue
-        for preset in group.get("presets", []):
-            if str(preset.get("name") or "").strip() == preset_name:
-                raw_power = preset.get("max_power_kw")
-                if raw_power is None:
-                    return None
-                try:
-                    value = float(raw_power)
-                    return value if value > 0 else None
-                except (TypeError, ValueError):
-                    return None
-    return None
-
-
 def _normalize_device_lenient(
     item: dict[str, Any],
     index: int,
@@ -236,17 +208,6 @@ def _normalize_device_lenient(
             else None
         )
         group_id = parsed[0] if parsed is not None else profile_id
-    preset_power_kw = _resolve_preset_max_power_kw(profile_id, variable_groups)
-    if preset_power_kw is not None:
-        max_power_kw = preset_power_kw
-    else:
-        raw_power = item.get("max_power_kw", 1.0)
-        try:
-            max_power_kw = float(raw_power)
-            if max_power_kw <= 0:
-                max_power_kw = 1.0
-        except (TypeError, ValueError):
-            max_power_kw = 1.0
 
     enabled = item.get("enabled", True)
     if not isinstance(enabled, bool):
@@ -255,7 +216,6 @@ def _normalize_device_lenient(
     return {
         "profile_id": profile_id,
         "device_group_id": group_id,
-        "max_power_kw": max_power_kw,
         "enabled": enabled,
     }
 

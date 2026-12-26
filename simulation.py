@@ -7,6 +7,7 @@ import random
 from typing import Any
 
 from .api import API, SolInputData
+from .device_config import build_preset_power_map
 from .engine import AlgorithmConfig
 from .engine.solar import (
     panel_direct_sun_factor,
@@ -61,6 +62,7 @@ def simulate_scenario(
     profiles: Sequence[Mapping[str, Any]],
     config: Mapping[str, Any],
     *,
+    variable_groups: Sequence[Mapping[str, Any]] = (),
     overrides: Sequence[Mapping[str, Any]] = (),
     previous_enabled_profile_ids: Sequence[str] = (),
     previous_weighted_debit_kw: float = 0.0,
@@ -110,9 +112,10 @@ def simulate_scenario(
         raise ValueError(
             f"Extra load must be from 0 to {MAX_EXTRA_LOAD_KW:g} kW."
         )
+    preset_power = build_preset_power_map(variable_groups)
     enabled_device_load_kw = sum(
         (
-            profile_by_id[profile_id]["max_power_kw"]
+            preset_power.get(profile_id, 0.0)
             for profile_id in previous_enabled_profile_ids
         ),
         0.0,
@@ -156,6 +159,7 @@ def simulate_scenario(
         list(profiles),
         list(overrides),
         algorithm_config,
+        variable_groups=variable_groups,
     )
     result = api.calculateSensors(
         SolInputData(
@@ -196,6 +200,7 @@ def simulate_scenario_until_stable(
     profiles: Sequence[Mapping[str, Any]],
     config: Mapping[str, Any],
     *,
+    variable_groups: Sequence[Mapping[str, Any]] = (),
     overrides: Sequence[Mapping[str, Any]] = (),
     previous_enabled_profile_ids: Sequence[str] = (),
     latitude: float,
@@ -216,6 +221,7 @@ def simulate_scenario_until_stable(
         result = simulate_scenario(
             profiles,
             config,
+            variable_groups=variable_groups,
             overrides=overrides,
             previous_enabled_profile_ids=enabled_profile_ids,
             previous_weighted_debit_kw=weighted_debit_kw,
@@ -242,6 +248,7 @@ def simulate_day(
     profiles: Sequence[Mapping[str, Any]],
     config: Mapping[str, Any],
     *,
+    variable_groups: Sequence[Mapping[str, Any]] = (),
     overrides: Sequence[Mapping[str, Any]] = (),
     latitude: float,
     longitude: float,
@@ -292,7 +299,13 @@ def simulate_day(
         algorithm_config.solar_peak_power_kw or DEFAULT_PV_PEAK_POWER_KW
     )
     battery_capacity_kwh = algorithm_config.battery_capacity_kwh or 10.0
-    api = API(list(profiles), list(overrides), algorithm_config)
+    preset_power = build_preset_power_map(variable_groups)
+    api = API(
+        list(profiles),
+        list(overrides),
+        algorithm_config,
+        variable_groups=variable_groups,
+    )
     state_of_charge = float(battery_soc_percent)
     enabled_profile_ids: tuple[str, ...] = ()
     weighted_debit_kw = 0.0
@@ -331,7 +344,7 @@ def simulate_day(
         elif 17 <= hour < 21:
             additional_load_kw += 2.5
         device_load_kw = sum(
-            profile_by_id[profile_id]["max_power_kw"]
+            preset_power.get(profile_id, 0.0)
             for profile_id in enabled_profile_ids
         )
         load_kw = device_load_kw + additional_load_kw
