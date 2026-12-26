@@ -85,6 +85,7 @@ class HemsPanel extends HTMLElement {
     const previousConfigSignature = previousEntry
       ? JSON.stringify({
           devices: previousEntry.devices,
+          variable_groups: previousEntry.variable_groups,
           settings: previousEntry.settings,
         })
       : "";
@@ -109,6 +110,7 @@ class HemsPanel extends HTMLElement {
       const currentConfigSignature = currentEntry
         ? JSON.stringify({
             devices: currentEntry.devices,
+            variable_groups: currentEntry.variable_groups,
             settings: currentEntry.settings,
           })
         : "";
@@ -384,13 +386,6 @@ class HemsPanel extends HTMLElement {
     }
   }
 
-  _isStatusFresh() {
-    return (
-      Boolean(this._entry.last_updated) &&
-      Date.now() - new Date(this._entry.last_updated).getTime() <= 180000
-    );
-  }
-
   async _saveDevices(profiles, successMessage = "Device profiles saved.") {
     return this._save(profiles, successMessage);
   }
@@ -414,20 +409,6 @@ class HemsPanel extends HTMLElement {
       this._render();
     } finally {
       this._loading = false;
-      this._render();
-    }
-  }
-
-  async _applyDeviceAction(profile, enabled) {
-    try {
-      await this._hass.callWS({
-        type: `${DOMAIN}/apply_device_action`,
-        entry_id: this._entry.entry_id,
-        profile_id: profile.profile_id,
-        enabled,
-      });
-    } catch (error) {
-      this._error = error.message || "Could not execute device action.";
       this._render();
     }
   }

@@ -434,22 +434,6 @@ export function updateDryRunMetrics(panel, sample) {
   });
 }
 
-export function updateSimulationPreviewTable(panel, enabledProfileIds) {
-  const table = panel.shadowRoot.querySelector(".simulation-table");
-  if (!table) {
-    return;
-  }
-  const enabled = new Set(enabledProfileIds);
-  for (const row of table.tBodies[0].rows) {
-    if (!row.dataset.profileId) {
-      continue;
-    }
-    const isEnabled = enabled.has(row.dataset.profileId);
-    row.className = isEnabled ? "simulated-enabled-row" : "";
-    row.cells[4].textContent = isEnabled ? "Enabled" : "Not selected";
-  }
-}
-
 export function renderDaySimulationResults(panel) {
   updateDaySimulationPlaybackButton(panel);
   const container = panel.shadowRoot.querySelector("#day-simulation-results");
