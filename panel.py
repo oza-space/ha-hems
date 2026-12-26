@@ -512,17 +512,6 @@ async def websocket_set_device_override(
         connection.send_error(msg["id"], "invalid_override", str(err))
         return
 
-    profile = next(
-        (p for p in coordinator.profiles if p["profile_id"] == profile_id), None
-    )
-    if profile is not None:
-        await coordinator.actuator.apply(
-            [profile],
-            [profile_id] if enabled else [],
-            [] if enabled else [profile_id],
-            variable_groups=coordinator.variable_groups,
-        )
-
     await async_save_device_config(
         hass,
         list(coordinator.profiles),
@@ -530,7 +519,14 @@ async def websocket_set_device_override(
         coordinator.settings,
         device_overrides=updated_overrides,
     )
-    coordinator.update_overrides(updated_overrides)
+    try:
+        await coordinator.async_apply_manual_override(
+            profile_id, enabled, updated_overrides
+        )
+    except DeviceConfigurationError as err:
+        connection.send_error(msg["id"], "profile_not_found", str(err))
+        return
+
     hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
 
@@ -587,12 +583,11 @@ async def websocket_apply_device_action(
         profile_id,
         enabled,
     )
-    await coordinator.actuator.apply(
-        [profile],
-        [profile_id] if enabled else [],
-        [] if enabled else [profile_id],
-        variable_groups=coordinator.variable_groups,
-    )
+    try:
+        await coordinator.async_apply_manual_action(profile_id, enabled)
+    except DeviceConfigurationError as err:
+        connection.send_error(msg["id"], "profile_not_found", str(err))
+        return
     connection.send_result(msg["id"], {})
 
 

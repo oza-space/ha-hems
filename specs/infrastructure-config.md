@@ -44,8 +44,8 @@ All commands are admin-only under the `hems/` namespace:
 - Save priorities (`devices`)
 - Save variable device groups (handling renames and deletions across priorities)
 - Save settings (triggers entry reload)
-- Set a timed manual override (executes immediately and updates overrides without resetting PID state)
-- Execute an immediate on/off device action
+- Set a timed manual override (persists to `hems_config.yaml` first, then updates overrides and actuates the target group through the coordinator under a shared update lock, syncing enabled profiles, power, and device states immediately without resetting PID state)
+- Execute an immediate on/off device action (runs through the coordinator update lock and updates live coordinator state without creating an override, so the next scheduled tick may revert it)
 - Run a full-day replay
 
 ---
