@@ -6,9 +6,14 @@ import math
 import random
 from typing import Any
 
-from .api import API, SolInputData
 from .device_config import build_preset_power_map
-from .engine import AlgorithmConfig
+from .engine import (
+    AlgorithmConfig,
+    DeviceOverride as DomainDeviceOverride,
+    DeviceProfile as DomainDeviceProfile,
+    HemsEngine,
+    StateInput,
+)
 from .engine.solar import (
     panel_direct_sun_factor,
     refine_horizon_crossing,
@@ -114,12 +119,24 @@ def simulate_day(
     )
     battery_capacity_kwh = algorithm_config.battery_capacity_kwh or 10.0
     preset_power = build_preset_power_map(variable_groups)
-    api = API(
-        list(profiles),
-        list(overrides),
-        algorithm_config,
-        variable_groups=variable_groups,
-    )
+    domain_profiles = [
+        DomainDeviceProfile(
+            profile_id=profile["profile_id"],
+            device_group_id=profile["device_group_id"],
+            max_power_kw=preset_power.get(profile["profile_id"], 0.0),
+        )
+        for profile in profiles
+    ]
+    domain_overrides = [
+        DomainDeviceOverride(
+            device_group_id=override["device_group_id"],
+            enabled=override["enabled"],
+            profile_id=override["profile_id"],
+            expires_at=datetime.fromisoformat(override["expires_at"]),
+        )
+        for override in overrides
+    ]
+    engine = HemsEngine(domain_profiles, domain_overrides, algorithm_config)
     state_of_charge = float(battery_soc_percent)
     enabled_profile_ids: tuple[str, ...] = ()
     weighted_debit_kw = 0.0
@@ -197,25 +214,25 @@ def simulate_day(
             import_from_grid_kw = deficit_kw - battery_discharging_kw
             export_to_grid_kw = 0.0
 
-        result = api.calculateSensors(
-            SolInputData(
+        result = engine.calculate(
+            StateInput(
                 latitude=latitude,
                 longitude=longitude,
                 panel_tilt_degrees=panel_tilt_degrees,
-                now=now,
-                prevSolarDebitKw=weighted_debit_kw,
+                export_to_grid_kw=export_to_grid_kw,
+                import_from_grid_kw=import_from_grid_kw,
+                battery_charging_kw=battery_charging_kw,
+                battery_discharging_kw=battery_discharging_kw,
+                battery_soc_percent=state_of_charge,
+                previous_weighted_debit_kw=weighted_debit_kw,
                 enabled_profile_ids=tuple(enabled_profile_ids),
-                pImportingKw=import_from_grid_kw,
-                pExportingKw=export_to_grid_kw,
-                pBattery_charging=battery_charging_kw,
-                pBattery_discharging=battery_discharging_kw,
-                battery_state_percents=state_of_charge,
+                now=now,
             )
         )
         next_ids = tuple(result.enabled_profile_ids)
         profile_transitions += len(set(enabled_profile_ids) ^ set(next_ids))
         enabled_profile_ids = next_ids
-        weighted_debit_kw = result.prevSolarDebitKw
+        weighted_debit_kw = result.weighted_debit_kw
         battery_set_for_charging = result.battery_set_for_charging
         samples.append(
             {

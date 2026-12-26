@@ -21,10 +21,6 @@ flowchart TB
         ACT["actuator.py (HomeAssistantActuator / SimulatedActuator)"]
     end
 
-    subgraph ADAPT["Adapter Layer"]
-        API["api.py (API, SolInputData, SensorData)"]
-    end
-
     subgraph ENGINE["Standalone Domain Engine (engine/)"]
         HE["engine.py (HemsEngine)"]
         MODELS["models.py (AlgorithmConfig, StateInput, StateOutput)"]
@@ -51,12 +47,11 @@ flowchart TB
     WS --> COORD
     STORE <--> EXT_YAML
     STORE --> CFG
-    SIM --> API
+    SIM --> HE
     EXT_SENS -->|"State change events"| COORD
-    COORD --> API
+    COORD --> HE
     COORD --> ACT
     ACT -->|"Idempotent service calls"| EXT_DEV
-    API --> HE
 ```
 
 ## 2. Live Control Update Loop
@@ -65,7 +60,6 @@ flowchart TB
 sequenceDiagram
     participant S as HA Source Sensors
     participant C as HemsCoordinator
-    participant A as API (Adapter)
     participant E as HemsEngine
     participant D as DebitStrategy
     participant ACT as Actuator
@@ -85,14 +79,12 @@ sequenceDiagram
         C-->>UI: Fire STATUS_UPDATE_EVENT (with sensor_warnings)
     else All sensors healthy or recovered
         C->>C: Clear outage timer and sensor_warnings
-        C->>A: calculateSensors(SolInputData)
-        A->>E: calculate(StateInput)
+        C->>E: calculate(StateInput)
         E->>E: Filter active manual overrides
         E->>E: Check solar window and clear-sky forecast
         E->>D: calculate(input, config, charging_mode)
         D-->>E: debit_kw
-        E-->>A: StateOutput (debit, enabled_profile_ids, charging_mode)
-        A-->>C: SensorData
+        E-->>C: StateOutput (debit, enabled_profile_ids, charging_mode)
         C->>ACT: apply(profiles, enabled_ids, previous_ids, variable_groups)
         alt Live mode
             ACT->>DEV: Call HA services (idempotent)

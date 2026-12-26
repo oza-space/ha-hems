@@ -1,6 +1,6 @@
 # HEMS Infrastructure & Configuration Specification — Detailed (`-ai`)
 
-> Source of truth: `custom_components/hems/{__init__,const,config_flow,manifest.json,strings.json,coordinator,actuator,api,device_config,device_storage,settings,panel}.py` and `hems_config.yaml`.
+> Source of truth: `custom_components/hems/{__init__,const,config_flow,manifest.json,strings.json,coordinator,actuator,device_config,device_storage,settings,panel}.py` and `hems_config.yaml`.
 
 ## 1. Component Metadata & Lifecycle
 
@@ -35,7 +35,7 @@
 
 ## 2. Coordinator & Sensor Ingestion (`coordinator.py`)
 
-- Subclasses `TimestampDataUpdateCoordinator[SensorData]` with `always_update=True`.
+- Subclasses `TimestampDataUpdateCoordinator[CoordinatorState]` with `always_update=True`.
 - Resolves `(latitude, longitude)` once at `__init__` via `resolve_coordinates(...)`.
 - Chooses actuator at `__init__`: `SimulatedActuator()` if `dry_run_mode` else `HomeAssistantActuator(hass)`.
 - Tracks state changes for `list(settings["sensor_entities"].values())` via `async_track_state_change_event`, requesting a debounced refresh on each change.
@@ -51,16 +51,16 @@
     - Explicit `"W"` → `* 0.001`, `"kW"` → `* 1.0`.
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
   - `state_of_charge` uses `getSensorValue(entity_id, settings["state_of_charge_scale"])`.
-  - **Note:** `load_consumption_power` is tracked in `async_track_sources()` and validated in settings, but `_async_update_data()` does **not** read or pass it to `SolInputData`.
+  - **Note:** `load_consumption_power` is tracked in settings validation, but `_async_update_data()` does **not** read or pass it to `StateInput`.
 - **Startup state reconciliation (`actuator.py` + `coordinator.py`):**
   - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`, skipped in `dry_run_mode`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
   - For each group, configured non-off presets (`presets[1:]`) whose actions all match live HA state are candidates. The single most specific match (highest action count) is restored into `enabled_profile_ids` and `enabled_device_power_kw`; exact ties log a warning and are skipped. Groups whose preset entities are still `unknown`/`unavailable` remain pending and are retried on subsequent ticks.
 - **Disabled behavior (`not self.enabled`):** Skips sensor reads, engine calculation, and actuation; still updates `last_successful_update` and fires `hems_status_updated` with existing state.
 - **Live update & concurrency control:**
   - `self._update_lock = asyncio.Lock()` serializes `_async_update_data()`, `async_apply_manual_override(...)`, and `async_apply_manual_action(...)` so scheduled/sensor refreshes and manual commands never interleave actuator calls.
-  - `update_overrides(overrides)`: replaces `self.api._engine.overrides` in-place (preserves engine & PID state).
-  - `update_profiles(profiles, variable_groups=None, device_overrides=None)`: rebuilds `self.api = API(...)` (resets engine & PID state).
-  - `_apply_group_action_unlocked(profile_id, enabled)`: actuates only the target device group (with fallback `previous_enabled_profile_ids = [profile_id]` on manual OFF so `off` actions still run if the group was inactive), merges returned states into `self.device_states` (preventing `SimulatedActuator` from wiping unrelated groups), updates `enabled_profile_ids` and recomputes `enabled_device_power_kw` via `build_preset_power_map`, and emits `hems_status_updated` using `self.last_successful_update or dt_util.now()`.
+  - `update_overrides(overrides)`: replaces `self._engine.overrides` in-place (preserves engine & PID state).
+  - `update_profiles(profiles, variable_groups=None, device_overrides=None)`: rebuilds `self._engine` and refreshes the cached `self._preset_power` map (resets engine & PID state).
+  - `_apply_group_action_unlocked(profile_id, enabled)`: actuates only the target device group (with fallback `previous_enabled_profile_ids = [profile_id]` on manual OFF so `off` actions still run if the group was inactive), merges returned states into `self.device_states` (preventing `SimulatedActuator` from wiping unrelated groups), updates `enabled_profile_ids` and recomputes `enabled_device_power_kw` via `_sum_enabled_power(...)`, and emits `hems_status_updated` using `self.last_successful_update or dt_util.now()`.
   - `async_apply_manual_override(profile_id, enabled, overrides)`: validates `profile_id` before mutating overrides, updates overrides, and calls `_apply_group_action_unlocked(...)` under `_update_lock`.
   - `async_apply_manual_action(profile_id, enabled)`: calls `_apply_group_action_unlocked(...)` under `_update_lock`.
 - **Event payload (`hems_status_updated`):**
@@ -77,13 +77,11 @@
   }
   ```
 
-## 3. Compatibility Adapter (`api.py`)
+## 3. Direct Domain Engine Integration (`coordinator.py` & `simulation.py`)
 
-- `API(profiles, overrides=None, config=None, variable_groups=None)`:
-  - Builds `preset_power = build_preset_power_map(variable_groups or ())` (`<deviceId>_<preset_name>` → `max_power_kw`).
-  - Maps each configured profile to `DomainDeviceProfile(profile_id, device_group_id, max_power_kw=preset_power.get(profile_id, 0.0))`.
-  - Parses override `expires_at` strings with `datetime.fromisoformat(...)`.
-  - `calculateSensors(SolInputData)` invokes `HemsEngine.calculate(StateInput(...))`, sums `enabled_device_power_kw` from `_profile_power_by_id`, and returns `SensorData`.
+- `HemsCoordinator` and `simulation.py` call `HemsEngine.calculate(StateInput(...))` directly (the legacy `api.py` adapter was removed).
+- `HemsCoordinator._build_engine()` caches `self._preset_power = build_preset_power_map(self.variable_groups)`, maps each configured profile to `DomainDeviceProfile(profile_id, device_group_id, max_power_kw=...)`, and converts overrides via `_to_domain_overrides(...)`.
+- `CoordinatorState` holds `weighted_debit_kw`, `battery_set_for_charging`, `solar_production_time`, `enabled_profile_ids`, and `enabled_device_power_kw` (summed via `_sum_enabled_power`).
 
 ## 4. Configuration Schema, Validation & Persistence
 
