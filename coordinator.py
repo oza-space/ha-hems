@@ -1,6 +1,7 @@
 """Integration Home Energy Management System  DataUpdateCoordinator."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
 
@@ -11,7 +12,13 @@ from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordinator
 
-from .engine import AlgorithmConfig
+from .engine import (
+    AlgorithmConfig,
+    DeviceOverride as DomainDeviceOverride,
+    DeviceProfile as DomainDeviceProfile,
+    HemsEngine,
+    StateInput,
+)
 
 from .actuator import (
     Actuator,
@@ -19,7 +26,6 @@ from .actuator import (
     SimulatedActuator,
     reconcile_group_states,
 )
-from .api import API, SensorData, SolInputData
 from .const import (
     FALLBACK_UPDATE_SECONDS,
     STATUS_UPDATE_EVENT,
@@ -46,10 +52,36 @@ from .settings import (
 _LOGGER = logging.getLogger(__name__)
 
 
-class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
+@dataclass
+class CoordinatorState:
+    """Latest coordinator snapshot exposed to Home Assistant and the panel."""
+
+    weighted_debit_kw: float
+    battery_set_for_charging: bool
+    solar_production_time: bool
+    enabled_profile_ids: list[str]
+    enabled_device_power_kw: float
+
+
+def _to_domain_overrides(
+    overrides: list[DeviceOverride] | None,
+) -> list[DomainDeviceOverride]:
+    """Convert integration override dicts into domain override models."""
+    return [
+        DomainDeviceOverride(
+            device_group_id=override["device_group_id"],
+            enabled=override["enabled"],
+            profile_id=override["profile_id"],
+            expires_at=datetime.fromisoformat(override["expires_at"]),
+        )
+        for override in overrides or []
+    ]
+
+
+class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
     """Coordinator for Home Energy Management System updates."""
 
-    data: SensorData
+    data: CoordinatorState
 
     def __init__(
         self,
@@ -88,8 +120,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             dt_util.get_default_time_zone(),
             hass.config.time_zone,
         )
-        self.data = SensorData(
-            prevSolarDebitKw=0.0,
+        self.data = CoordinatorState(
+            weighted_debit_kw=0.0,
             battery_set_for_charging=True,
             solar_production_time=False,
             enabled_profile_ids=[],
@@ -131,12 +163,29 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         for warning in override_warnings:
             _LOGGER.warning("Override warning on startup: %s", warning["message"])
         self.device_overrides: list[DeviceOverride] = valid_overrides
-        self.api = API(
-            self.profiles,
-            self.device_overrides,
+        self._preset_power: dict[str, float] = {}
+        self._engine: HemsEngine = self._build_engine()
+
+    def _build_engine(self) -> HemsEngine:
+        """Build a HemsEngine and refresh the cached preset power map."""
+        self._preset_power = build_preset_power_map(self.variable_groups)
+        domain_profiles = [
+            DomainDeviceProfile(
+                profile_id=profile["profile_id"],
+                device_group_id=profile["device_group_id"],
+                max_power_kw=self._preset_power.get(profile["profile_id"], 0.0),
+            )
+            for profile in self.profiles
+        ]
+        return HemsEngine(
+            domain_profiles,
+            _to_domain_overrides(self.device_overrides),
             AlgorithmConfig(**self.settings["algorithm"]),
-            variable_groups=self.variable_groups,
         )
+
+    def _sum_enabled_power(self, enabled_profile_ids: list[str]) -> float:
+        """Return total kW for the given enabled profile IDs."""
+        return sum(self._preset_power.get(pid, 0.0) for pid in enabled_profile_ids)
 
     def update_overrides(self, overrides: list[DeviceOverride]) -> None:
         """Update active overrides on the existing engine without resetting PID state."""
@@ -146,7 +195,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         for warning in override_warnings:
             _LOGGER.warning("Override warning on update: %s", warning["message"])
         self.device_overrides = valid_overrides
-        self.api.update_overrides(self.device_overrides)
+        self._engine.overrides = tuple(_to_domain_overrides(self.device_overrides))
 
     def update_profiles(
         self,
@@ -169,12 +218,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         for warning in override_warnings:
             _LOGGER.warning("Override warning on profile update: %s", warning["message"])
         self.device_overrides = valid_overrides
-        self.api = API(
-            self.profiles,
-            self.device_overrides,
-            AlgorithmConfig(**self.settings["algorithm"]),
-            variable_groups=self.variable_groups,
-        )
+        self._engine = self._build_engine()
 
     _TRACKED_SENSOR_KEYS = (
         "import_from_grid_power",
@@ -332,16 +376,12 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         ]
         if enabled:
             next_enabled_ids.append(profile_id)
-        preset_power = build_preset_power_map(self.variable_groups)
-        next_power_kw = sum(
-            preset_power.get(pid, 0.0) for pid in next_enabled_ids
-        )
-        self.data = SensorData(
-            prevSolarDebitKw=self.data.prevSolarDebitKw,
+        self.data = CoordinatorState(
+            weighted_debit_kw=self.data.weighted_debit_kw,
             battery_set_for_charging=self.data.battery_set_for_charging,
             solar_production_time=self.data.solar_production_time,
             enabled_profile_ids=next_enabled_ids,
-            enabled_device_power_kw=next_power_kw,
+            enabled_device_power_kw=self._sum_enabled_power(next_enabled_ids),
         )
         self._fire_status_event(self.last_successful_update or dt_util.now())
 
@@ -393,23 +433,19 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         for pid in reconciled_ids:
             if pid not in next_enabled_ids:
                 next_enabled_ids.append(pid)
-        preset_power = build_preset_power_map(self.variable_groups)
-        next_power_kw = sum(
-            preset_power.get(pid, 0.0) for pid in next_enabled_ids
-        )
-        self.data = SensorData(
-            prevSolarDebitKw=self.data.prevSolarDebitKw,
+        self.data = CoordinatorState(
+            weighted_debit_kw=self.data.weighted_debit_kw,
             battery_set_for_charging=self.data.battery_set_for_charging,
             solar_production_time=self.data.solar_production_time,
             enabled_profile_ids=next_enabled_ids,
-            enabled_device_power_kw=next_power_kw,
+            enabled_device_power_kw=self._sum_enabled_power(next_enabled_ids),
         )
         _LOGGER.info(
             "Reconciled active profiles from Home Assistant state on startup: %s",
             ", ".join(reconciled_ids),
         )
 
-    async def _async_update_data(self) -> SensorData:
+    async def _async_update_data(self) -> CoordinatorState:
         """Recalculate device allocation from current sensor readings and apply actions."""
         async with self._update_lock:
             now = dt_util.now()
@@ -453,8 +489,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
                             previous_enabled_profile_ids,
                             variable_groups=self.variable_groups,
                         )
-                        self.data = SensorData(
-                            prevSolarDebitKw=self.data.prevSolarDebitKw,
+                        self.data = CoordinatorState(
+                            weighted_debit_kw=self.data.weighted_debit_kw,
                             battery_set_for_charging=self.data.battery_set_for_charging,
                             solar_production_time=self.data.solar_production_time,
                             enabled_profile_ids=[],
@@ -484,22 +520,30 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
                 self._sensors_shed_triggered = False
                 self.sensor_warnings = []
 
-            inputData = SolInputData(
+            state_input = StateInput(
                 latitude=self.latitude,
                 longitude=self.longitude,
                 panel_tilt_degrees=self.settings["panel_tilt_degrees"],
-                now=now,
+                export_to_grid_kw=readings["export_to_grid_power"],
+                import_from_grid_kw=readings["import_from_grid_power"],
+                battery_charging_kw=readings["battery_charging_power"],
+                battery_discharging_kw=readings["battery_discharging_power"],
+                battery_soc_percent=readings["state_of_charge"],
+                previous_weighted_debit_kw=self.data.weighted_debit_kw,
                 enabled_profile_ids=tuple(self.data.enabled_profile_ids),
-                pImportingKw=readings["import_from_grid_power"],
-                pExportingKw=readings["export_to_grid_power"],
-                pBattery_charging=readings["battery_charging_power"],
-                pBattery_discharging=readings["battery_discharging_power"],
-                battery_state_percents=readings["state_of_charge"],
-                prevSolarDebitKw=self.data.prevSolarDebitKw,
+                now=now,
             )
 
             previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
-            self.data = self.api.calculateSensors(inputData)
+            result = self._engine.calculate(state_input)
+            enabled_profile_ids = list(result.enabled_profile_ids)
+            self.data = CoordinatorState(
+                weighted_debit_kw=result.weighted_debit_kw,
+                battery_set_for_charging=result.battery_set_for_charging,
+                solar_production_time=result.solar_production_time,
+                enabled_profile_ids=enabled_profile_ids,
+                enabled_device_power_kw=self._sum_enabled_power(enabled_profile_ids),
+            )
             self.device_states = await self.actuator.apply(
                 self.profiles,
                 self.data.enabled_profile_ids,

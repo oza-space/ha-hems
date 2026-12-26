@@ -13,7 +13,7 @@
 | `engine/strategies.py` | `DebitStrategy` protocol, `calculate_current_debit_kw`, `WeightedDebitStrategy`, `PIDControllerStrategy`, `create_debit_strategy` |
 | `engine/solar.py` | NOAA-based solar position (`elevation`, `azimuth`), equator-facing panel direct-sun factor, binary-search horizon crossing refinement |
 | `engine/prediction.py` | `PredictedOutput` protocol and `ClearSkyPredictedOutput` (5-minute trapezoidal integration to local midnight) |
-| `simulation.py` | Full-day replay (`parse_simulation_datetime`, `simulate_day`) via `api.API` |
+| `simulation.py` | Full-day replay (`parse_simulation_datetime`, `simulate_day`) directly via `HemsEngine` |
 
 ## 2. Data Models & Validation (`engine/models.py`)
 

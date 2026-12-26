@@ -73,10 +73,10 @@ def _install_ha_stubs() -> None:
 _install_ha_stubs()
 
 from hems.actuator import SimulatedActuator
-from hems.api import SensorData
 from hems.const import STATUS_UPDATE_EVENT
-from hems.coordinator import HemsCoordinator
+from hems.coordinator import CoordinatorState, HemsCoordinator
 from hems.device_config import DeviceConfigurationError
+from hems.engine import StateOutput
 from hems.settings import default_settings
 
 
@@ -185,20 +185,19 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
         )
         actuator = FakeActuator()
         coordinator.actuator = actuator
-        coordinator.data = SensorData(
-            prevSolarDebitKw=2.0,
+        coordinator.data = CoordinatorState(
+            weighted_debit_kw=2.0,
             battery_set_for_charging=False,
             solar_production_time=True,
             enabled_profile_ids=["car_1"],
             enabled_device_power_kw=1.4,
         )
-        coordinator.api.calculateSensors = MagicMock(
-            return_value=SensorData(
-                prevSolarDebitKw=2.0,
+        coordinator._engine.calculate = MagicMock(
+            return_value=StateOutput(
+                weighted_debit_kw=2.0,
                 battery_set_for_charging=False,
                 solar_production_time=True,
-                enabled_profile_ids=["car_1"],
-                enabled_device_power_kw=1.4,
+                enabled_profile_ids=("car_1",),
             )
         )
         return coordinator, hass, actuator, settings
@@ -229,7 +228,7 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
 
         self.assertEqual(coordinator.data.enabled_profile_ids, ["car_1"])
         self.assertEqual(actuator.calls, [])
-        coordinator.api.calculateSensors.assert_not_called()
+        coordinator._engine.calculate.assert_not_called()
         self.assertTrue(len(coordinator.sensor_warnings) >= 1)
         self.assertIn(soc_entity, coordinator.sensor_warnings[0])
         self.assertEqual(
@@ -271,7 +270,7 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
             asyncio.run(coordinator._async_update_data())
         self.assertEqual(coordinator.sensor_warnings, [])
         self.assertEqual(coordinator.data.enabled_profile_ids, ["car_1"])
-        coordinator.api.calculateSensors.assert_called_once()
+        coordinator._engine.calculate.assert_called_once()
         self.assertEqual(len(actuator.calls), 2)
         self.assertEqual(actuator.calls[-1], (["car_1"], []))
         self.assertEqual(hass.bus.events[-1][1]["sensor_warnings"], [])
@@ -319,8 +318,8 @@ class TestCoordinatorManualActuation(unittest.TestCase):
             SimulatedActuator() if use_simulated_actuator else FakeActuator()
         )
         coordinator.actuator = actuator
-        coordinator.data = SensorData(
-            prevSolarDebitKw=2.0,
+        coordinator.data = CoordinatorState(
+            weighted_debit_kw=2.0,
             battery_set_for_charging=False,
             solar_production_time=True,
             enabled_profile_ids=["heater_on", "car_1"],
@@ -420,7 +419,14 @@ class TestCoordinatorManualActuation(unittest.TestCase):
 
     def test_update_lock_serializes_update_data_and_manual_action(self) -> None:
         coordinator, _hass, _actuator = self._build_multi_group_coordinator()
-        coordinator.api.calculateSensors = MagicMock(return_value=coordinator.data)
+        coordinator._engine.calculate = MagicMock(
+            return_value=StateOutput(
+                weighted_debit_kw=coordinator.data.weighted_debit_kw,
+                battery_set_for_charging=coordinator.data.battery_set_for_charging,
+                solar_production_time=coordinator.data.solar_production_time,
+                enabled_profile_ids=tuple(coordinator.data.enabled_profile_ids),
+            )
+        )
 
         class GatedActuator:
             def __init__(self) -> None:
@@ -526,15 +532,14 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
 
         def _fake_calc(input_data):
             captured_enabled.append(input_data.enabled_profile_ids)
-            return SensorData(
-                prevSolarDebitKw=0.0,
+            return StateOutput(
+                weighted_debit_kw=0.0,
                 battery_set_for_charging=False,
                 solar_production_time=True,
-                enabled_profile_ids=[],
-                enabled_device_power_kw=0.0,
+                enabled_profile_ids=(),
             )
 
-        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+        coordinator._engine.calculate = MagicMock(side_effect=_fake_calc)
 
         asyncio.run(coordinator._async_update_data())
 
@@ -548,15 +553,14 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
 
         def _fake_calc(input_data):
             captured_enabled.append(input_data.enabled_profile_ids)
-            return SensorData(
-                prevSolarDebitKw=0.0,
+            return StateOutput(
+                weighted_debit_kw=0.0,
                 battery_set_for_charging=False,
                 solar_production_time=True,
-                enabled_profile_ids=[],
-                enabled_device_power_kw=0.0,
+                enabled_profile_ids=(),
             )
 
-        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+        coordinator._engine.calculate = MagicMock(side_effect=_fake_calc)
 
         asyncio.run(coordinator._async_update_data())
 
@@ -575,20 +579,19 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
 
         def _fake_calc(input_data):
             captured_enabled.append(input_data.enabled_profile_ids)
-            return SensorData(
-                prevSolarDebitKw=0.0,
+            return StateOutput(
+                weighted_debit_kw=0.0,
                 battery_set_for_charging=False,
                 solar_production_time=True,
-                enabled_profile_ids=list(input_data.enabled_profile_ids),
-                enabled_device_power_kw=1.4 if input_data.enabled_profile_ids else 0.0,
+                enabled_profile_ids=tuple(input_data.enabled_profile_ids),
             )
 
-        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+        coordinator._engine.calculate = MagicMock(side_effect=_fake_calc)
 
         # First tick during HA boot: sensors & switch are unavailable; must not consume flag.
         asyncio.run(coordinator._async_update_data())
         self.assertIsNone(coordinator._pending_reconcile_group_ids)
-        coordinator.api.calculateSensors.assert_not_called()
+        coordinator._engine.calculate.assert_not_called()
 
         # Second tick: sensors are healthy, but switch.car is still unavailable -> stays pending.
         hass.states.set(soc_entity, "80")
