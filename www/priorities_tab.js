@@ -73,6 +73,7 @@ export function renderPriorities(panel, content) {
     }, Math.min(delay, 2147483647));
   }
 
+  const enabledIds = new Set(panel._entry.enabled_profile_ids || []);
   (panel._entry.devices || []).forEach((profile, index) => {
     const row = document.createElement("tr");
     const activeOverride = activeOverrides.find((item) =>
@@ -85,6 +86,8 @@ export function renderPriorities(panel, content) {
       row.classList.add(
         activeOverride.enabled ? "override-on-row" : "override-off-row",
       );
+    } else if (enabledIds.has(profile.profile_id)) {
+      row.classList.add("enabled-device-row");
     }
 
     const priorityCell = document.createElement("td");

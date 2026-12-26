@@ -24,7 +24,7 @@ If `hems_config.yaml` does not yet exist on startup, HEMS migrates any legacy `c
 
 ## Runtime Flow
 
-1. On startup, load `hems_config.yaml` (or migrate legacy options), create the coordinator, run an initial refresh, start tracking source sensors, and register the sidebar panel, static assets, and WebSocket commands.
+1. On startup, load `hems_config.yaml` (or migrate legacy options), create the coordinator, run an initial refresh (in live mode, reconciling already-active presets from Home Assistant entity states once before the first calculation so active devices can be turned off cleanly after a restart or reload), start tracking source sensors, and register the sidebar panel, static assets, and WebSocket commands.
 2. On each refresh, read live power sensors (converting `W`/`kW` or auto-detected units to `kW`) and battery SOC, pass them to the engine via the `API` adapter, and hand the resulting enabled profile IDs to the actuator.
 3. Broadcast a `hems_status_updated` event on the Home Assistant event bus.
 

@@ -144,6 +144,116 @@ class SimulatedActuator(Actuator):
         return self.states
 
 
+def action_matches_state(hass: Any, action_def: DeviceAction) -> bool | None:
+    """Return True if HA entity state already matches the action, False if different, or None if unknown."""
+    action_name = str(action_def.get("action") or "").strip()
+    target = action_def.get("target") or {}
+    entity_id = str(target.get("entity_id") or "").strip()
+    if "." not in action_name or not entity_id:
+        return None
+
+    state_obj = hass.states.get(entity_id)
+    if state_obj is None or state_obj.state in ("unknown", "unavailable"):
+        return None
+
+    domain, service = action_name.split(".", 1)
+    data = dict(action_def.get("data") or {})
+
+    if service == "turn_on":
+        if domain == "climate":
+            return state_obj.state != "off"
+        return state_obj.state == "on"
+    if service == "turn_off":
+        return state_obj.state == "off"
+    if service == "set_value" and "value" in data:
+        try:
+            return float(state_obj.state) == float(data["value"])
+        except (TypeError, ValueError):
+            return str(state_obj.state) == str(data["value"])
+    if service == "select_option" and "option" in data:
+        return state_obj.state == str(data["option"])
+    if service == "set_hvac_mode" and "hvac_mode" in data:
+        return state_obj.state == str(data["hvac_mode"])
+    return None
+
+
+def reconcile_group_states(
+    hass: Any,
+    profiles: list[DeviceProfile],
+    variable_groups: list[VariableDeviceGroup],
+    *,
+    group_ids: set[str] | None = None,
+) -> tuple[list[str], set[str]]:
+    """Infer active profile IDs and identify groups still waiting on unavailable entities.
+
+    Returns (reconciled_profile_ids, pending_group_ids). Groups whose presets
+    contain an action targeting an unavailable/unknown entity remain in
+    pending_group_ids so they can be retried once Home Assistant finishes loading.
+    """
+    if not profiles or not variable_groups:
+        return [], set()
+
+    profiles_by_group_and_preset: dict[tuple[str, str], str] = {}
+    for profile in profiles:
+        pid = profile["profile_id"]
+        parsed = parse_group_profile_id(pid, variable_groups)
+        if parsed is not None:
+            profiles_by_group_and_preset[parsed] = pid
+
+    reconciled: list[str] = []
+    pending_groups: set[str] = set()
+    for group in variable_groups:
+        group_id = get_group_id(group)
+        if not group_id:
+            continue
+        if group_ids is not None and group_id not in group_ids:
+            continue
+        presets = group.get("presets") or []
+        matches: list[tuple[int, str]] = []
+        has_unknown_state = False
+        for preset in presets[1:]:
+            preset_name = preset.get("name")
+            pid = profiles_by_group_and_preset.get((group_id, str(preset_name)))
+            if pid is None:
+                continue
+            actions = preset.get("actions") or []
+            if not actions:
+                continue
+            results = [action_matches_state(hass, action_def) for action_def in actions]
+            if any(result is None for result in results):
+                has_unknown_state = True
+            if all(result is True for result in results):
+                matches.append((len(actions), pid))
+
+        if not matches:
+            if has_unknown_state:
+                pending_groups.add(group_id)
+            continue
+        matches.sort(key=lambda item: item[0], reverse=True)
+        best_count = matches[0][0]
+        top_matches = [pid for count, pid in matches if count == best_count]
+        if len(top_matches) == 1:
+            reconciled.append(top_matches[0])
+        else:
+            _LOGGER.warning(
+                "Ambiguous startup state for group %s; matching presets %s. Skipping auto-reconciliation.",
+                group_id,
+                ", ".join(top_matches),
+            )
+
+    return reconciled, pending_groups
+
+
+def reconcile_enabled_profile_ids(
+    hass: Any,
+    profiles: list[DeviceProfile],
+    variable_groups: list[VariableDeviceGroup],
+) -> list[str]:
+    """Infer currently active profile IDs from live Home Assistant entity states."""
+    reconciled, _pending = reconcile_group_states(hass, profiles, variable_groups)
+    return reconciled
+
+
 class HomeAssistantActuator(Actuator):
     """Actuator that reads HA states and calls services idempotently."""
 
@@ -206,30 +316,12 @@ class HomeAssistantActuator(Actuator):
             )
             return
 
-        state_obj = self._hass.states.get(entity_id)
+        # Idempotency checks for common HA services when the current state is known.
+        if action_matches_state(self._hass, action_def) is True:
+            return
+
         domain, service = action_name.split(".", 1)
         data = dict(action_def.get("data") or {})
-
-        # Idempotency checks for common HA services when the current state is known.
-        if state_obj is not None and state_obj.state not in ("unknown", "unavailable"):
-            if service == "turn_on" and state_obj.state == "on":
-                return
-            if service == "turn_off" and state_obj.state == "off":
-                return
-            if service == "set_value" and "value" in data:
-                try:
-                    if float(state_obj.state) == float(data["value"]):
-                        return
-                except (TypeError, ValueError):
-                    if str(state_obj.state) == str(data["value"]):
-                        return
-            if service == "select_option" and "option" in data:
-                if state_obj.state == str(data["option"]):
-                    return
-            if service == "set_hvac_mode" and "hvac_mode" in data:
-                if state_obj.state == str(data["hvac_mode"]):
-                    return
-
         service_data: dict[str, Any] = {"entity_id": entity_id, **data}
         await self._call_service(domain, service, service_data, group_id)
 

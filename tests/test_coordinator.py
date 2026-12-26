@@ -472,5 +472,139 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         self.assertEqual(gated.max_in_flight, 1)
 
 
+class TestCoordinatorStartupReconciliation(unittest.TestCase):
+    def _build_coordinator(self, *, dry_run_mode: bool) -> tuple[HemsCoordinator, FakeHass, FakeActuator]:
+        settings = default_settings()
+        settings["dry_run_mode"] = dry_run_mode
+        states = _make_healthy_states(settings)
+        states["switch.car"] = FakeState("on")
+        hass = FakeHass(states)
+        entry = FakeConfigEntry()
+        profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
+        groups = [
+            {
+                "deviceId": "car",
+                "presets": [
+                    {
+                        "name": "off",
+                        "actions": [
+                            {
+                                "action": "switch.turn_off",
+                                "target": {"entity_id": "switch.car"},
+                            }
+                        ],
+                    },
+                    {
+                        "name": "1",
+                        "max_power_kw": 1.4,
+                        "actions": [
+                            {
+                                "action": "switch.turn_on",
+                                "target": {"entity_id": "switch.car"},
+                            }
+                        ],
+                    },
+                ],
+            }
+        ]
+        coordinator = HemsCoordinator(
+            hass,
+            entry,
+            settings=settings,
+            profiles=profiles,
+            variable_groups=groups,
+            device_overrides=[],
+        )
+        actuator = FakeActuator()
+        coordinator.actuator = actuator
+        return coordinator, hass, actuator
+
+    def test_startup_reconciliation_recovers_active_profiles_before_first_tick(
+        self,
+    ) -> None:
+        coordinator, _hass, actuator = self._build_coordinator(dry_run_mode=False)
+        captured_enabled = []
+
+        def _fake_calc(input_data):
+            captured_enabled.append(input_data.enabled_profile_ids)
+            return SensorData(
+                prevSolarDebitKw=0.0,
+                battery_set_for_charging=False,
+                solar_production_time=True,
+                enabled_profile_ids=[],
+                enabled_device_power_kw=0.0,
+            )
+
+        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+
+        asyncio.run(coordinator._async_update_data())
+
+        self.assertEqual(captured_enabled, [("car_1",)])
+        # Because car_1 was recovered as previous, turning it off invokes actuator with prev=["car_1"].
+        self.assertEqual(actuator.calls, [([], ["car_1"])])
+
+    def test_startup_reconciliation_skipped_in_dry_run_mode(self) -> None:
+        coordinator, _hass, actuator = self._build_coordinator(dry_run_mode=True)
+        captured_enabled = []
+
+        def _fake_calc(input_data):
+            captured_enabled.append(input_data.enabled_profile_ids)
+            return SensorData(
+                prevSolarDebitKw=0.0,
+                battery_set_for_charging=False,
+                solar_production_time=True,
+                enabled_profile_ids=[],
+                enabled_device_power_kw=0.0,
+            )
+
+        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+
+        asyncio.run(coordinator._async_update_data())
+
+        self.assertEqual(captured_enabled, [()])
+        self.assertEqual(actuator.calls, [([], [])])
+
+    def test_startup_reconciliation_waits_for_sensors_to_become_available(
+        self,
+    ) -> None:
+        coordinator, hass, actuator = self._build_coordinator(dry_run_mode=False)
+        soc_entity = coordinator.settings["sensor_entities"]["state_of_charge"]
+        hass.states.set(soc_entity, "unavailable")
+        hass.states.set("switch.car", "unavailable")
+
+        captured_enabled = []
+
+        def _fake_calc(input_data):
+            captured_enabled.append(input_data.enabled_profile_ids)
+            return SensorData(
+                prevSolarDebitKw=0.0,
+                battery_set_for_charging=False,
+                solar_production_time=True,
+                enabled_profile_ids=list(input_data.enabled_profile_ids),
+                enabled_device_power_kw=1.4 if input_data.enabled_profile_ids else 0.0,
+            )
+
+        coordinator.api.calculateSensors = MagicMock(side_effect=_fake_calc)
+
+        # First tick during HA boot: sensors & switch are unavailable; must not consume flag.
+        asyncio.run(coordinator._async_update_data())
+        self.assertIsNone(coordinator._pending_reconcile_group_ids)
+        coordinator.api.calculateSensors.assert_not_called()
+
+        # Second tick: sensors are healthy, but switch.car is still unavailable -> stays pending.
+        hass.states.set(soc_entity, "80")
+        asyncio.run(coordinator._async_update_data())
+        self.assertEqual(coordinator._pending_reconcile_group_ids, {"car"})
+        self.assertEqual(captured_enabled, [()])
+
+        # Third tick: switch.car finishes loading as "on" -> reconciled into enabled_profile_ids.
+        hass.states.set("switch.car", "on")
+        asyncio.run(coordinator._async_update_data())
+        self.assertEqual(coordinator._pending_reconcile_group_ids, set())
+        self.assertEqual(captured_enabled, [(), ("car_1",)])
+        self.assertEqual(coordinator.data.enabled_profile_ids, ["car_1"])
+        self.assertEqual(actuator.calls[-1], (["car_1"], ["car_1"]))
+
+
 if __name__ == "__main__":
     unittest.main()
