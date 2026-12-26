@@ -234,7 +234,7 @@ async def websocket_save_devices(
         return
 
     await async_save_device_config(hass, profiles, variable_groups, coordinator.settings)
-    coordinator.profiles = profiles
+    coordinator.update_profiles(profiles)
     hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
 
@@ -291,7 +291,48 @@ async def websocket_save_variable_groups(
             if old_id and new_id and old_id != new_id:
                 renamed_groups[old_id] = new_id
 
+    new_group_ids = {get_group_id(g) for g in groups if get_group_id(g)}
+    deleted_group_ids = {
+        get_group_id(g)
+        for g in old_groups
+        if get_group_id(g)
+        and get_group_id(g) not in new_group_ids
+        and get_group_id(g) not in renamed_groups
+    }
+
+    deleted_preset_ids: set[str] = set()
+    new_groups_by_id = {get_group_id(g): g for g in groups if get_group_id(g)}
+    for old_g in old_groups:
+        old_id = get_group_id(old_g)
+        if not old_id or old_id in deleted_group_ids:
+            continue
+        target_id = renamed_groups.get(old_id, old_id)
+        new_g = new_groups_by_id.get(target_id)
+        if new_g is None:
+            continue
+        old_preset_names = {
+            str(p.get("name") or "").strip() for p in old_g.get("presets", [])
+        }
+        new_preset_names = {
+            str(p.get("name") or "").strip() for p in new_g.get("presets", [])
+        }
+        for removed_name in old_preset_names - new_preset_names:
+            if removed_name:
+                deleted_preset_ids.add(f"{old_id}_{removed_name}")
+
     profiles = list(coordinator.profiles)
+    if deleted_group_ids or deleted_preset_ids:
+        profiles = [
+            profile
+            for profile in profiles
+            if str(profile.get("device_group_id") or "") not in deleted_group_ids
+            and not any(
+                str(profile.get("profile_id") or "").startswith(f"{gid}_")
+                for gid in deleted_group_ids
+            )
+            and str(profile.get("profile_id") or "") not in deleted_preset_ids
+        ]
+
     if renamed_groups:
         updated_profiles = []
         for profile in profiles:
@@ -322,13 +363,12 @@ async def websocket_save_variable_groups(
         profiles = updated_profiles
 
     await async_save_device_config(hass, profiles, groups, coordinator.settings)
-    coordinator.profiles = profiles
-    coordinator.variable_groups = groups
+    coordinator.update_profiles(profiles, groups)
     hass.async_create_task(coordinator.async_request_refresh())
     entity_warnings = check_entity_health(hass, profiles, groups)
     connection.send_result(
         msg["id"],
-        {"entity_warnings": entity_warnings},
+        {"entity_warnings": entity_warnings, "devices": profiles},
     )
 
 

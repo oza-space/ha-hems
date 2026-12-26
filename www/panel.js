@@ -354,6 +354,9 @@ class HemsPanel extends HTMLElement {
           ? {
               ...item,
               variable_groups: variableGroups,
+              devices: Array.isArray(result?.devices)
+                ? result.devices
+                : item.devices,
               entity_warnings: Array.isArray(result?.entity_warnings)
                 ? result.entity_warnings
                 : item.entity_warnings,

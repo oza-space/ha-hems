@@ -82,15 +82,6 @@ class TestSettingsValidation(unittest.TestCase):
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 
-    def test_validate_settings_legacy_power_scale_migration(self) -> None:
-        settings = default_settings()
-        del settings["power_units"]
-        settings["power_scale"] = 0.001
-        validated = validate_settings(settings)
-        self.assertTrue(
-            all(unit == "W" for unit in validated["power_units"].values())
-        )
-
     def test_validate_settings_rejects_non_positive_scales_and_duration(self) -> None:
         for key in ("state_of_charge_scale", "override_duration_hours"):
             settings = default_settings()
@@ -140,31 +131,36 @@ class TestSettingsValidation(unittest.TestCase):
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 
-    def test_options_with_settings_preserves_other_options_and_drops_legacy_keys(
-        self,
-    ) -> None:
+    def test_options_with_settings_preserves_other_options(self) -> None:
         options = {
             "other_key": "keep-me",
             "settings": {
-                "sensor_entities": {
-                    **DEFAULT_SENSOR_ENTITIES,
-                    "sun": "sun.sun",
-                },
+                "sensor_entities": DEFAULT_SENSOR_ENTITIES,
             },
         }
         updated = options_with_settings(
             options,
             {
                 "enabled": False,
-                "sensor_entities": {"sun": "sun.legacy"},
-                "algorithm": {"solar_window_start_hours": 1.0, "debit_strategy": "pid"},
+                "algorithm": {"debit_strategy": "pid"},
             },
         )
         self.assertEqual(updated["other_key"], "keep-me")
         self.assertFalse(updated["settings"]["enabled"])
-        self.assertNotIn("sun", updated["settings"]["sensor_entities"])
         self.assertEqual(updated["settings"]["algorithm"]["debit_strategy"], "pid")
-        self.assertNotIn("solar_window_start_hours", updated["settings"]["algorithm"])
+
+    def test_options_with_settings_rejects_unknown_keys(self) -> None:
+        options = {"settings": default_settings()}
+        with self.assertRaises(SettingsConfigurationError):
+            options_with_settings(
+                options,
+                {"algorithm": {"solar_window_start_hours": 1.0}},
+            )
+        with self.assertRaises(SettingsConfigurationError):
+            options_with_settings(
+                options,
+                {"sensor_entities": {"sun": "sun.legacy"}},
+            )
 
 
 class TestResolveCoordinates(unittest.TestCase):
