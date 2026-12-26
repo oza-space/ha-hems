@@ -165,6 +165,24 @@ export function renderPriorities(panel, content) {
         () => applyOverride(false),
         panel._loading,
       );
+      const toggleEnabledBtn = panel._button(
+        isPermEnabled ? "Disable" : "Enable",
+        () => {
+          panel._openOverrideId = null;
+          const nextEnabled = !isPermEnabled;
+          const nextDevices = panel._entry.devices.map((item, i) =>
+            i === index ? { ...item, enabled: nextEnabled } : item,
+          );
+          panel._saveDevices(
+            nextDevices,
+            nextEnabled
+              ? `${profile.profile_id} enabled.`
+              : `${profile.profile_id} disabled.`,
+          );
+        },
+        panel._loading,
+      );
+      toggleEnabledBtn.style.marginLeft = "auto";
       const removeBtn = panel._button(
         "Remove",
         () => {
@@ -177,8 +195,7 @@ export function renderPriorities(panel, content) {
         },
         panel._loading,
       );
-      removeBtn.style.marginLeft = "auto";
-      menu.append(durationSelect, onBtn, offBtn, removeBtn);
+      menu.append(durationSelect, onBtn, offBtn, toggleEnabledBtn, removeBtn);
       subCell.append(menu);
       subRow.append(subCell);
       body.append(subRow);
