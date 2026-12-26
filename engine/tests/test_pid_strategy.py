@@ -11,7 +11,7 @@ from engine import (
     AlgorithmConfig,
     DeviceProfile,
     HemsEngine,
-    SolarInput,
+    StateInput,
 )
 
 
@@ -27,8 +27,8 @@ class PIDStrategyTests(unittest.TestCase):
         previous_weighted_debit_kw: float = 0,
         enabled_profile_ids: tuple[str, ...] = (),
         now: datetime | None = None,
-    ) -> SolarInput:
-        return SolarInput(
+    ) -> StateInput:
+        return StateInput(
             latitude=0,
             longitude=0,
             panel_tilt_degrees=32,

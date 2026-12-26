@@ -10,8 +10,8 @@ from .models import (
     AlgorithmConfig,
     DeviceOverride,
     DeviceProfile,
-    SolarInput,
-    SolarOutput,
+    StateInput,
+    StateOutput,
 )
 from .prediction import ClearSkyPredictedOutput, PredictedOutput
 from .solar import panel_direct_sun_factor
@@ -52,7 +52,7 @@ class HemsEngine:
         }
         self._battery_set_for_charging = True
 
-    def calculate(self, input_data: SolarInput) -> SolarOutput:
+    def calculate(self, input_data: StateInput) -> StateOutput:
         """Return the next allocation state for the supplied measurements."""
         active_overrides = [
             override
@@ -94,7 +94,7 @@ class HemsEngine:
             for profile in self.profiles
             if profile.profile_id in enabled_ids
         )
-        return SolarOutput(
+        return StateOutput(
             weighted_debit_kw=automatic_result.weighted_debit_kw,
             enabled_profile_ids=ordered_ids,
             solar_production_time=automatic_result.solar_production_time,
@@ -104,9 +104,9 @@ class HemsEngine:
 
     def _calculate_automatically(
         self,
-        input_data: SolarInput,
+        input_data: StateInput,
         locked_groups: frozenset[str] = frozenset(),
-    ) -> SolarOutput:
+    ) -> StateOutput:
         candidate_profiles = (
             self.profiles
             if not locked_groups
@@ -153,7 +153,7 @@ class HemsEngine:
 
         if battery_charge_shortfall:
             self._shed_one_profile(candidate_profiles, enabled_ids)
-            return SolarOutput(
+            return StateOutput(
                 weighted_debit_kw=weighted_debit_kw,
                 enabled_profile_ids=tuple(enabled_ids),
                 battery_set_for_charging=battery_set_for_charging,
@@ -170,7 +170,7 @@ class HemsEngine:
                 if self._adjust_variable_power_mode(
                     candidate_profiles, enabled_ids, weighted_debit_kw
                 ):
-                    return SolarOutput(
+                    return StateOutput(
                         weighted_debit_kw=weighted_debit_kw,
                         enabled_profile_ids=tuple(enabled_ids),
                         battery_set_for_charging=battery_set_for_charging,
@@ -202,7 +202,7 @@ class HemsEngine:
                 if should_shed:
                     enabled_ids.remove(profile_id)
                     break
-            return SolarOutput(
+            return StateOutput(
                 weighted_debit_kw=weighted_debit_kw,
                 enabled_profile_ids=tuple(enabled_ids),
                 battery_set_for_charging=battery_set_for_charging,
@@ -246,7 +246,7 @@ class HemsEngine:
                 candidate_profiles, devices_to_enable, weighted_debit_kw
             )
 
-        return SolarOutput(
+        return StateOutput(
             weighted_debit_kw=weighted_debit_kw,
             enabled_profile_ids=tuple(devices_to_enable),
             battery_set_for_charging=battery_set_for_charging,
@@ -307,7 +307,7 @@ class HemsEngine:
             normalized.append(profile_id)
         return normalized
 
-    def _predict_output(self, input_data: SolarInput) -> float | None:
+    def _predict_output(self, input_data: StateInput) -> float | None:
         if (
             self.config.solar_peak_power_kw is None
             or self.config.battery_capacity_kwh is None
@@ -328,7 +328,7 @@ class HemsEngine:
         return float(predicted_kwh)
 
     def _has_battery_charge_shortfall(
-        self, input_data: SolarInput, predicted_output_kwh: float | None
+        self, input_data: StateInput, predicted_output_kwh: float | None
     ) -> bool:
         capacity_kwh = self.config.battery_capacity_kwh
         if predicted_output_kwh is None or capacity_kwh is None:
@@ -359,7 +359,7 @@ class HemsEngine:
 
     def _reassure_battery_charging_state(
         self,
-        input_data: SolarInput,
+        input_data: StateInput,
         solar_production_time: bool,
         was_set_for_charging: bool,
     ) -> bool:

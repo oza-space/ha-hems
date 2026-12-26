@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, time, timedelta
 from typing import Protocol
 
-from .models import SolarInput
+from .models import StateInput
 from .solar import (
     panel_direct_sun_factor,
     refine_horizon_crossing,
@@ -14,7 +14,7 @@ from .solar import (
 class PredictedOutput(Protocol):
     """Predict remaining daylight energy in kWh."""
 
-    def predict_kwh(self, input_data: SolarInput, peak_power_kw: float) -> float:
+    def predict_kwh(self, input_data: StateInput, peak_power_kw: float) -> float:
         """Return expected solar energy from now through the end of today."""
 
 
@@ -23,7 +23,7 @@ class ClearSkyPredictedOutput:
 
     _INTERVAL = timedelta(minutes=5)
 
-    def predict_kwh(self, input_data: SolarInput, peak_power_kw: float) -> float:
+    def predict_kwh(self, input_data: StateInput, peak_power_kw: float) -> float:
         local_now = input_data.now
         day_end = datetime.combine(
             local_now.date() + timedelta(days=1),

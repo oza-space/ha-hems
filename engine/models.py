@@ -133,7 +133,7 @@ class DeviceOverride:
 
 
 @dataclass(frozen=True, slots=True)
-class SolarInput:
+class StateInput:
     """Current measurements, location, panel geometry, and previous state."""
 
     latitude: float
@@ -169,7 +169,7 @@ class SolarInput:
 
 
 @dataclass(frozen=True, slots=True)
-class SolarOutput:
+class StateOutput:
     """Calculated energy balance and selected device profiles."""
 
     weighted_debit_kw: float

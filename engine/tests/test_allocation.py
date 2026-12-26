@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine import AlgorithmConfig, DeviceProfile, HemsEngine, SolarInput
+from engine import AlgorithmConfig, DeviceProfile, HemsEngine, StateInput
 
 
 class AllocationTests(unittest.TestCase):
@@ -18,8 +18,8 @@ class AllocationTests(unittest.TestCase):
         *,
         import_from_grid_kw: float = 0,
         previous_weighted_debit_kw: float | None = None,
-    ) -> SolarInput:
-        return SolarInput(
+    ) -> StateInput:
+        return StateInput(
             latitude=0,
             longitude=0,
             panel_tilt_degrees=32,

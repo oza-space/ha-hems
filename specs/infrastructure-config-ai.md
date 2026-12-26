@@ -69,7 +69,7 @@
   - Builds `preset_power = build_preset_power_map(variable_groups or ())` (`<deviceId>_<preset_name>` → `max_power_kw`).
   - Maps each configured profile to `DomainDeviceProfile(profile_id, device_group_id, max_power_kw=preset_power.get(profile_id, 0.0))`.
   - Parses override `expires_at` strings with `datetime.fromisoformat(...)`.
-  - `calculateSensors(SolInputData)` invokes `HemsEngine.calculate(SolarInput(...))`, sums `enabled_device_power_kw` from `_profile_power_by_id`, and returns `SensorData`.
+  - `calculateSensors(SolInputData)` invokes `HemsEngine.calculate(StateInput(...))`, sums `enabled_device_power_kw` from `_profile_power_by_id`, and returns `SensorData`.
 
 ## 4. Configuration Schema, Validation & Persistence
 
