@@ -95,7 +95,6 @@ class TestYamlRoundTrip(unittest.TestCase):
                 {
                     "profile_id": "boiler",
                     "device_group_id": "boiler",
-                    "enabled": True,
                 }
             ]
             groups = [
@@ -150,7 +149,7 @@ class TestLenientNormalization(unittest.TestCase):
         )
         self.assertEqual(normalized["profile_id"], "unknown_1")
         self.assertNotIn("max_power_kw", normalized)
-        self.assertTrue(normalized["enabled"])
+        self.assertNotIn("enabled", normalized)
 
     def test_normalize_group_lenient_skips_non_dict_entries(self) -> None:
         normalized = _normalize_group_lenient(

@@ -67,7 +67,6 @@ export function renderPriorities(panel, content) {
 
   (panel._entry.devices || []).forEach((profile, index) => {
     const row = document.createElement("tr");
-    const isPermEnabled = profile.enabled !== false;
     const activeOverride = activeOverrides.find((item) =>
       item.enabled
         ? item.profile_id === profile.profile_id
@@ -78,8 +77,6 @@ export function renderPriorities(panel, content) {
       row.classList.add(
         activeOverride.enabled ? "override-on-row" : "override-off-row",
       );
-    } else if (!isPermEnabled) {
-      row.style.opacity = "0.55";
     }
 
     const priorityCell = document.createElement("td");
@@ -143,7 +140,6 @@ export function renderPriorities(panel, content) {
         `Override duration for ${profile.profile_id}`,
       );
       const options = [
-        { value: "indefinite", label: "Indefinite" },
         { value: "1", label: "1 min" },
         { value: "5", label: "5 min" },
         { value: "10", label: "10 min" },
@@ -173,21 +169,8 @@ export function renderPriorities(panel, content) {
         const val = durationSelect.value;
         panel._overrideDurations[profile.profile_id] = val;
         panel._openOverrideId = null;
-        if (val === "indefinite") {
-          const nextDevices = panel._entry.devices.map((item, i) =>
-            i === index ? { ...item, enabled: enable } : item,
-          );
-          panel._saveDevices(
-            nextDevices,
-            enable
-              ? `${profile.profile_id} turned On and excluded from automation indefinitely.`
-              : `${profile.profile_id} turned Off and excluded from automation indefinitely.`,
-          );
-          panel._applyDeviceAction(profile, enable);
-        } else {
-          const hours = Number(val) / 60;
-          panel._setDeviceOverride(profile, enable, hours);
-        }
+        const hours = Number(val) / 60;
+        panel._setDeviceOverride(profile, enable, hours);
       };
 
       const onBtn = panel._button(
@@ -200,24 +183,6 @@ export function renderPriorities(panel, content) {
         () => applyOverride(false),
         panel._loading,
       );
-      const toggleEnabledBtn = panel._button(
-        isPermEnabled ? "Disable" : "Enable",
-        () => {
-          panel._openOverrideId = null;
-          const nextEnabled = !isPermEnabled;
-          const nextDevices = panel._entry.devices.map((item, i) =>
-            i === index ? { ...item, enabled: nextEnabled } : item,
-          );
-          panel._saveDevices(
-            nextDevices,
-            nextEnabled
-              ? `${profile.profile_id} enabled.`
-              : `${profile.profile_id} disabled.`,
-          );
-        },
-        panel._loading,
-      );
-      toggleEnabledBtn.style.marginLeft = "auto";
       const removeBtn = panel._button(
         "Remove",
         () => {
@@ -230,7 +195,8 @@ export function renderPriorities(panel, content) {
         },
         panel._loading,
       );
-      menu.append(durationSelect, onBtn, offBtn, toggleEnabledBtn, removeBtn);
+      removeBtn.style.marginLeft = "auto";
+      menu.append(durationSelect, onBtn, offBtn, removeBtn);
       subCell.append(menu);
       subRow.append(subCell);
       body.append(subRow);
@@ -265,7 +231,6 @@ export function renderPriorities(panel, content) {
         {
           profile_id: presetId,
           device_group_id: meta.group_id || presetId,
-          enabled: true,
         },
       ];
       panel._saveDevices(nextDevices, `${presetId} added to priorities.`);

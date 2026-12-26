@@ -1,8 +1,7 @@
-"""Unit tests for simulation input parsing and scenario execution."""
+"""Unit tests for simulation input parsing and weather profiles."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 import sys
@@ -15,12 +14,9 @@ if "hems" not in sys.modules:
     pkg.__path__ = [str(ROOT)]
     sys.modules["hems"] = pkg
 
-from hems.engine import AlgorithmConfig
 from hems.simulation import (
     _weather_multiplier,
     parse_simulation_datetime,
-    simulate_scenario,
-    simulate_scenario_until_stable,
 )
 
 
@@ -40,93 +36,6 @@ class TestParseSimulationDatetime(unittest.TestCase):
             parse_simulation_datetime("2026-06-21", 25, UTC)
         with self.assertRaises(ValueError):
             parse_simulation_datetime("2026-06-21", True, UTC)
-
-
-class TestSimulateScenario(unittest.TestCase):
-    def setUp(self) -> None:
-        self.variable_groups = [
-            {
-                "deviceId": "boiler",
-                "presets": [
-                    {"name": "off", "actions": []},
-                    {"name": "on", "max_power_kw": 2.2, "actions": []},
-                ],
-            },
-            {
-                "deviceId": "pump",
-                "presets": [
-                    {"name": "off", "actions": []},
-                    {"name": "on", "max_power_kw": 1.5, "actions": []},
-                ],
-            },
-        ]
-        self.profiles = [
-            {"profile_id": "boiler_on", "device_group_id": "boiler"},
-            {"profile_id": "pump_on", "device_group_id": "pump"},
-        ]
-        self.config = asdict(
-            AlgorithmConfig(minimum_panel_production_percent=0)
-        )
-        self.now = datetime(2026, 6, 21, 12, 0, tzinfo=UTC)
-
-    def test_returns_expected_keys_and_enables_load_with_surplus(self) -> None:
-        result = simulate_scenario(
-            self.profiles,
-            self.config,
-            variable_groups=self.variable_groups,
-            latitude=50.0,
-            longitude=0.0,
-            panel_tilt_degrees=32.0,
-            solar_production_kw=8.0,
-            extra_load_kw=0.0,
-            battery_soc_percent=100.0,
-            now=self.now,
-        )
-        self.assertEqual(result["battery_charging_kw"], 0.0)
-        self.assertEqual(result["export_to_grid_kw"], 8.0)
-        self.assertIn("boiler_on", result["enabled_profile_ids"])
-
-    def test_rejects_naive_datetime_and_unknown_profile(self) -> None:
-        with self.assertRaises(ValueError):
-            simulate_scenario(
-                self.profiles,
-                self.config,
-                latitude=50.0,
-                longitude=0.0,
-                panel_tilt_degrees=32.0,
-                solar_production_kw=5.0,
-                extra_load_kw=0.0,
-                battery_soc_percent=80.0,
-                now=datetime(2026, 6, 21, 12, 0),
-            )
-        with self.assertRaises(ValueError):
-            simulate_scenario(
-                self.profiles,
-                self.config,
-                previous_enabled_profile_ids=["does_not_exist"],
-                latitude=50.0,
-                longitude=0.0,
-                panel_tilt_degrees=32.0,
-                solar_production_kw=5.0,
-                extra_load_kw=0.0,
-                battery_soc_percent=80.0,
-                now=self.now,
-            )
-
-    def test_simulate_scenario_until_stable_settles(self) -> None:
-        result = simulate_scenario_until_stable(
-            self.profiles,
-            self.config,
-            variable_groups=self.variable_groups,
-            latitude=50.0,
-            longitude=0.0,
-            panel_tilt_degrees=32.0,
-            solar_production_kw=10.0,
-            extra_load_kw=0.0,
-            battery_soc_percent=100.0,
-            now=self.now,
-        )
-        self.assertIn("enabled_profile_ids", result)
 
 
 class TestWeatherMultiplier(unittest.TestCase):

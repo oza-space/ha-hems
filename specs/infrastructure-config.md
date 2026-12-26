@@ -1,0 +1,54 @@
+# HEMS Infrastructure & Configuration Specification
+
+## Purpose
+
+The infrastructure layer connects the standalone HEMS domain engine to Home Assistant. It manages integration startup, configuration storage, sensor reading, device actuation, manual overrides, and the authenticated WebSocket API used by the sidebar panel.
+
+## Integration Overview
+
+- **Domain:** `hems` (single config entry, created through a minimal UI config flow with no form fields).
+- **Dependencies:** `http`, `panel_custom`, `websocket_api`.
+- **Execution Model:** Reacts to source sensor state changes (debounced with a short cooldown) plus a periodic fallback refresh so timers and overrides expire even when sensors are quiet.
+
+## Configuration Storage
+
+All main configuration lives in a single YAML file in the Home Assistant config directory: `hems_config.yaml`.
+
+It contains:
+- **Version** — Schema version (`1`).
+- **Settings** — Automation enabled flag, dry-run mode, sensor entity mappings and power units, SOC scale, default override duration, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
+- **Devices** — Reusable **Variable Device Groups** and ordered **Priorities** (see [variable-device-group.md](./variable-device-group.md)).
+
+If `hems_config.yaml` does not yet exist on startup, HEMS migrates any legacy `config_entry.options` into it. Startup never fails due to invalid YAML or missing Home Assistant entities; issues are returned as non-fatal health warnings.
+
+**Note:** Time-limited manual overrides are currently stored separately in `config_entry.options["device_overrides"]`, not in `hems_config.yaml`.
+
+## Runtime Flow
+
+1. On startup, load `hems_config.yaml` (or migrate legacy options), create the coordinator, run an initial refresh, start tracking source sensors, and register the sidebar panel, static assets, and WebSocket commands.
+2. On each refresh, read live power sensors (converting `W`/`kW` or auto-detected units to `kW`) and battery SOC, pass them to the engine via the `API` adapter, and hand the resulting enabled profile IDs to the actuator.
+3. Broadcast a `hems_status_updated` event on the Home Assistant event bus.
+
+## Actuation & Dry-Run Mode
+
+- **Live mode (`HomeAssistantActuator`):** Applies preset transitions idempotently via Home Assistant service calls.
+- **Dry-run mode (`SimulatedActuator`):** Records intended actions and states in memory without calling Home Assistant services.
+
+See [variable-device-group.md](./variable-device-group.md) for transition order and error-handling rules.
+
+## WebSocket API
+
+All commands are admin-only under the `hems/` namespace:
+
+- Load configuration and live status
+- Trigger an immediate refresh
+- Save priorities (`devices`)
+- Save variable device groups (handling renames and deletions across priorities)
+- Save settings (triggers entry reload)
+- Set a timed manual override (executes immediately and updates overrides without resetting PID state)
+- Execute an immediate on/off device action
+- Run a full-day replay
+
+---
+
+For exact schemas, validation rules, API payloads, migration behavior, and code quirks, see [infrastructure-config-ai.md](./infrastructure-config-ai.md).

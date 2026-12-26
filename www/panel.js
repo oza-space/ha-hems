@@ -9,7 +9,6 @@ import { renderPriorities } from "./priorities_tab.js";
 import { renderSettings } from "./settings_tab.js";
 import {
   renderDryRun,
-  renderDryRunResults,
   stopDaySimulationPlayback,
 } from "./simulator_tab.js";
 
@@ -33,13 +32,6 @@ class HemsPanel extends HTMLElement {
     this._eventUnsubscribe = null;
     this._dryRunInputs = null;
     this._dryRunEntryId = "";
-    this._dryRunSession = null;
-    this._dryRunQueue = Promise.resolve();
-    this._dryRunResult = null;
-    this._dryRunError = "";
-    this._dryRunPending = false;
-    this._dryRunSequence = 0;
-    this._dryRunTimer = null;
     this._dryRunConfigSignature = "";
     this._daySimulationResult = null;
     this._daySimulationError = "";
@@ -132,23 +124,11 @@ class HemsPanel extends HTMLElement {
       if (canPreserveDryRun) {
         if (previousConfigSignature !== currentConfigSignature) {
           this._dryRunConfigSignature = currentConfigSignature;
-          this._dryRunSession = {
-            entryId: this._entry.entry_id,
-            enabledProfileIds: [],
-          };
-          const solarInput = this.shadowRoot.querySelector(
-            'input[name="solar_production_kw"]',
-          );
-          if (solarInput) {
-            solarInput.max = String(
-              Math.max(
-                20,
-                Math.ceil(this._dryRunInputs.solar_production_kw),
-                Math.ceil(this._entry.settings.algorithm.solar_peak_power_kw || 0),
-              ),
-            );
-          }
-          this._scheduleDryRun();
+          this._daySimulationResult = null;
+          this._daySimulationError = "";
+          this._daySimulationIndex = 0;
+          this._stopDaySimulationPlayback();
+          this._render();
         }
       } else {
         this._render();
@@ -401,59 +381,6 @@ class HemsPanel extends HTMLElement {
       this._loading = false;
       this._render();
     }
-  }
-
-  _scheduleDryRun() {
-    window.clearTimeout(this._dryRunTimer);
-    this._dryRunSequence += 1;
-    const sequence = this._dryRunSequence;
-    this._dryRunError = "";
-    this._dryRunPending = true;
-    renderDryRunResults(this);
-    this._dryRunTimer = window.setTimeout(
-      () => this._runDryRun(sequence),
-      180,
-    );
-  }
-
-  async _runDryRun(sequence) {
-    const session = this._dryRunSession;
-    const input = { ...this._dryRunInputs };
-    this._dryRunQueue = this._dryRunQueue.then(async () => {
-      try {
-        const result = await this._hass.callWS({
-          type: `${DOMAIN}/simulate`,
-          entry_id: session.entryId,
-          enabled_profile_ids: [...session.enabledProfileIds],
-          ...input,
-        });
-        session.enabledProfileIds = result.enabled_profile_ids;
-        if (
-          sequence !== this._dryRunSequence ||
-          session !== this._dryRunSession
-        ) {
-          return;
-        }
-        this._dryRunResult = result;
-        this._dryRunInputs.extra_load_kw = result.extra_load_kw;
-      } catch (error) {
-        if (
-          sequence !== this._dryRunSequence ||
-          session !== this._dryRunSession
-        ) {
-          return;
-        }
-        this._dryRunError = error.message || "Could not calculate the dry run.";
-      } finally {
-        if (
-          sequence === this._dryRunSequence &&
-          session === this._dryRunSession
-        ) {
-          this._dryRunPending = false;
-          renderDryRunResults(this);
-        }
-      }
-    });
   }
 
   _statusCard() {

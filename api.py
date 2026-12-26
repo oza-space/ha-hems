@@ -59,16 +59,13 @@ class API:
         variable_groups: Iterable[Mapping[str, Any]] | None = None,
     ) -> None:
         preset_power = build_preset_power_map(variable_groups or ())
-        active_profiles = [
-            profile for profile in profiles if profile.get("enabled", True)
-        ]
         domain_profiles = [
             DomainDeviceProfile(
                 profile_id=profile["profile_id"],
                 device_group_id=profile["device_group_id"],
                 max_power_kw=preset_power.get(profile["profile_id"], 0.0),
             )
-            for profile in active_profiles
+            for profile in profiles
         ]
         domain_overrides = [
             DomainDeviceOverride(

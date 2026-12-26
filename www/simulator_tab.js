@@ -1,8 +1,6 @@
 import {
   DAY_SIMULATION_STEP_MS,
-  DETECTED_POWER_UNIT_SCALES,
   DOMAIN,
-  POWER_UNIT_SCALES,
 } from "./constants.js";
 
 export function renderDryRun(panel, content) {
@@ -13,37 +11,23 @@ export function renderDryRun(panel, content) {
   });
   const configChanged = panel._dryRunConfigSignature !== configSignature;
   if (entryChanged) {
-    const inputs = initialDryRunInputs(panel);
-    panel._dryRunInputs = inputs;
+    panel._dryRunInputs = initialDryRunInputs(panel);
     panel._dryRunEntryId = panel._entry.entry_id;
   }
   if (entryChanged || configChanged) {
-    panel._dryRunSession = {
-      entryId: panel._entry.entry_id,
-      enabledProfileIds: [],
-    };
     panel._dryRunConfigSignature = configSignature;
-    panel._dryRunResult = null;
-    panel._dryRunError = "";
     panel._daySimulationResult = null;
     panel._daySimulationError = "";
+    panel._daySimulationIndex = 0;
     stopDaySimulationPlayback(panel);
   }
 
   const section = document.createElement("section");
   section.className = "card";
-  const description = document.createElement("p");
-  description.className = "muted";
-  description.textContent =
-    "Choose the test date and time, then adjust the scenario to preview automatic allocation. Extra load represents additional consumers on top of simulated enabled devices and can be set from 0 to 15 kW. Charging mode is estimated from the selected solar window and battery state of charge. When on, solar surplus charges the battery up to 4 kW, with charging above the configured threshold eligible for use; when off, charging is capped at that threshold and never exceeds 4 kW. The preview is stateless, ignores saved overrides, and never controls devices.";
-  section.append(description);
-
-  const dayControls = document.createElement("div");
-  dayControls.className = "day-generation-controls";
   const dayHelp = document.createElement("p");
   dayHelp.className = "muted";
   dayHelp.textContent =
-    "Replays the selected local day in one-minute steps using the configured solar array peak output and the shared allocation engine. Sunrise and sunset are calculated from the selected date and configured coordinates. Overcast days have rapid cloud fluctuations; the mid-morning cloud profile starts clear before cloud cover arrives. Charging is capped at 4 kW.";
+    "Replays the current local day in one-minute steps using the configured solar array peak output and the shared allocation engine. Sunrise and sunset are calculated from today's date and configured coordinates. Overcast days have rapid cloud fluctuations; the mid-morning cloud profile starts clear before cloud cover arrives. Charging is capped at 4 kW. The replay ignores saved overrides and never controls devices.";
   section.append(dayHelp);
 
   const layout = document.createElement("div");
@@ -56,6 +40,8 @@ export function renderDryRun(panel, content) {
   layout.append(devicesColumn, controlsColumn);
   section.append(layout);
 
+  const dayControls = document.createElement("div");
+  dayControls.className = "day-generation-controls";
   const weatherLabel = document.createElement("label");
   weatherLabel.textContent = "Full-day weather profile";
   const weatherSelect = document.createElement("select");
@@ -84,64 +70,22 @@ export function renderDryRun(panel, content) {
   });
   dayControls.append(weatherLabel, dayButton);
   controlsColumn.append(dayControls);
+
   const dayResults = document.createElement("div");
   dayResults.id = "day-simulation-results";
   dayResults.className = "day-simulation";
   controlsColumn.append(dayResults);
 
-  const [testYear, initialMonth, initialDay] = panel._dryRunInputs.test_date
-    .split("-")
-    .map(Number);
-  const dateTimeGroup = document.createElement("fieldset");
-  dateTimeGroup.className = "date-time-group";
-  const dateTimeLegend = document.createElement("legend");
-  dateTimeLegend.textContent = "Test date and time";
-  dateTimeGroup.append(dateTimeLegend);
-  const dateControls = document.createElement("div");
-  dateControls.className = "range-grid";
-  const monthLabel = document.createElement("label");
-  monthLabel.className = "range-control";
-  monthLabel.textContent = "Test month";
-  const monthInput = document.createElement("select");
-  monthInput.name = "test_month";
-  for (let month = 1; month <= 12; month += 1) {
-    const option = document.createElement("option");
-    option.value = String(month);
-    option.textContent = new Intl.DateTimeFormat(undefined, {
-      month: "long",
-    }).format(new Date(testYear, month - 1, 1));
-    monthInput.append(option);
-  }
-  monthInput.value = String(initialMonth);
-  monthLabel.append(monthInput);
-  dateControls.append(monthLabel);
-
-  const dayLabel = document.createElement("label");
-  dayLabel.className = "range-control";
-  const daySelect = document.createElement("select");
-  daySelect.name = "test_day";
-  daySelect.setAttribute("aria-label", "Test day of month");
-  const populateDays = (count, selectedDay) => {
-    daySelect.replaceChildren();
-    for (let day = 1; day <= count; day += 1) {
-      const option = document.createElement("option");
-      option.value = String(day);
-      option.textContent = String(day);
-      daySelect.append(option);
-    }
-    daySelect.value = String(selectedDay);
-  };
-  populateDays(new Date(testYear, initialMonth, 0).getDate(), initialDay);
-  dayLabel.append("Test day", daySelect);
-  dateControls.append(dayLabel);
-
+  const timeControls = document.createElement("div");
+  timeControls.className = "test-time-controls";
   const timeLabel = document.createElement("label");
   timeLabel.className = "range-control";
   const timeHeading = document.createElement("span");
   timeHeading.className = "range-heading";
   const timeTitle = document.createElement("span");
-  timeTitle.textContent = "Test time";
+  timeTitle.textContent = "Replay cursor";
   const timeValue = document.createElement("strong");
+  timeValue.id = "day-simulation-time-value";
   timeValue.textContent = formatDryRunTime(
     panel._dryRunInputs.test_time_hours,
   );
@@ -153,23 +97,24 @@ export function renderDryRun(panel, content) {
   timeInput.max = "24";
   timeInput.step = "0.0166667";
   timeInput.value = String(panel._dryRunInputs.test_time_hours);
-  timeInput.setAttribute("aria-label", "Test time (24:00 is midnight)");
+  timeInput.disabled = (panel._daySimulationResult?.samples?.length ?? 0) < 2;
+  timeInput.setAttribute("aria-label", "Replay cursor time (24:00 is midnight)");
   timeInput.addEventListener("input", () => {
     stopDaySimulationPlayback(panel);
     panel._dryRunInputs.test_time_hours = Number(timeInput.value);
     timeValue.textContent = formatDryRunTime(
       panel._dryRunInputs.test_time_hours,
     );
-    panel._daySimulationIndex = findDaySimulationSampleIndex(
+    const sampleIndex = findDaySimulationSampleIndex(
       panel,
       panel._dryRunInputs.test_time_hours,
     );
+    if (sampleIndex >= 0) {
+      panel._daySimulationIndex = sampleIndex;
+    }
     updateDaySimulationSample(panel);
-    panel._scheduleDryRun();
   });
   timeLabel.append(timeHeading, timeInput);
-  const timeControls = document.createElement("div");
-  timeControls.className = "test-time-controls";
   const playButton = document.createElement("button");
   playButton.type = "button";
   playButton.id = "day-simulation-play-toggle";
@@ -183,78 +128,7 @@ export function renderDryRun(panel, content) {
     }
   });
   timeControls.append(timeLabel, playButton);
-  dateControls.append(timeControls);
-
-  const updateTestDate = () => {
-    const month = Number(monthInput.value);
-    const maxDay = new Date(testYear, month, 0).getDate();
-    const selectedDay = Math.min(Number(daySelect.value), maxDay);
-    if (daySelect.options.length !== maxDay) {
-      populateDays(maxDay, selectedDay);
-    } else {
-      daySelect.value = String(selectedDay);
-    }
-    panel._dryRunInputs.test_date =
-      `${testYear}-${String(month).padStart(2, "0")}-${String(selectedDay).padStart(2, "0")}`;
-    stopDaySimulationPlayback(panel);
-    panel._daySimulationResult = null;
-    panel._daySimulationError = "";
-    renderDaySimulationResults(panel);
-    panel._scheduleDryRun();
-  };
-  monthInput.addEventListener("change", updateTestDate);
-  daySelect.addEventListener("change", updateTestDate);
-  dateTimeGroup.append(dateControls);
-  controlsColumn.append(dateTimeGroup);
-
-  const controls = document.createElement("div");
-  controls.className = "range-grid";
-  const solarRangeMax = Math.max(
-    20,
-    Math.ceil(panel._dryRunInputs.solar_production_kw),
-    Math.ceil(panel._entry.settings.algorithm.solar_peak_power_kw || 0),
-  );
-  const sliderFields = [
-    ["solar_production_kw", "Solar production", solarRangeMax, 0.1, "kW", 0],
-    [
-      "extra_load_kw",
-      "Extra load",
-      15,
-      0.1,
-      "kW",
-      0,
-    ],
-    ["battery_soc_percent", "Battery state of charge", 100, 1, "%", 0],
-  ];
-  for (const [key, labelText, max, step, unit, min] of sliderFields) {
-    const label = document.createElement("label");
-    label.className = "range-control";
-    const heading = document.createElement("span");
-    heading.className = "range-heading";
-    const title = document.createElement("span");
-    title.textContent = labelText;
-    const value = document.createElement("strong");
-    value.id = `dry-run-${key}-value`;
-    value.textContent = `${panel._dryRunInputs[key].toFixed(1)} ${unit}`;
-    heading.append(title, value);
-
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.name = key;
-    slider.min = String(min);
-    slider.max = String(max);
-    slider.step = String(step);
-    slider.value = String(panel._dryRunInputs[key]);
-    slider.setAttribute("aria-label", labelText);
-    slider.addEventListener("input", () => {
-      panel._dryRunInputs[key] = Number(slider.value);
-      value.textContent = `${panel._dryRunInputs[key].toFixed(1)} ${unit}`;
-      panel._scheduleDryRun();
-    });
-    label.append(heading, slider);
-    controls.append(label);
-  }
-  controlsColumn.append(controls);
+  controlsColumn.append(timeControls);
 
   const results = document.createElement("div");
   results.id = "dry-run-results";
@@ -263,40 +137,13 @@ export function renderDryRun(panel, content) {
   controlsColumn.append(results);
   content.append(section);
 
-  renderDryRunResults(panel);
   renderDaySimulationResults(panel);
-  if (entryChanged || configChanged) {
-    panel._scheduleDryRun();
-  }
 }
 
 export function initialDryRunInputs(panel) {
   const now = new Date();
   const settings = panel._entry.settings;
   const states = panel._hass.states || {};
-  const readPower = (key) => {
-    const entityId = settings.sensor_entities[key];
-    const value = Number(states[entityId]?.state);
-    const configuredUnit = settings.power_units[key];
-    const detectedUnit =
-      configuredUnit === "auto" ? panel._detectPowerUnit(entityId) : null;
-    const scale =
-      configuredUnit === "auto"
-        ? (DETECTED_POWER_UNIT_SCALES[detectedUnit] ?? 0.001)
-        : (POWER_UNIT_SCALES[configuredUnit] ?? 0.001);
-    return Number.isFinite(value)
-      ? Math.max(0, value * scale)
-      : 0;
-  };
-  const load = readPower("load_consumption_power");
-  const solar = Math.max(
-    0,
-    load +
-      readPower("battery_charging_power") +
-      readPower("export_to_grid_power") -
-      readPower("import_from_grid_power") -
-      readPower("battery_discharging_power"),
-  );
   const socValue = Number(
     states[settings.sensor_entities.state_of_charge]?.state,
   );
@@ -307,14 +154,10 @@ export function initialDryRunInputs(panel) {
       )
     : 50;
   return {
-    solar_production_kw: solar,
     extra_load_kw: 0,
     battery_soc_percent: soc,
     test_date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
-    test_time_hours: Math.min(
-      23.75,
-      Math.round((now.getHours() * 60 + now.getMinutes()) / 15) / 4,
-    ),
+    test_time_hours: 0,
   };
 }
 
@@ -326,87 +169,11 @@ export function formatDryRunTime(hours) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-export function renderDryRunResults(panel) {
-  const container = panel.shadowRoot.querySelector("#dry-run-results");
-  if (!container) {
+export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
+  const devicesContainer = panel.shadowRoot.querySelector("#dry-run-devices");
+  if (!devicesContainer) {
     return;
   }
-  if (panel._dryRunError) {
-    let error = container.querySelector("#dry-run-error");
-    if (!error) {
-      error = panel._notice(panel._dryRunError, "error");
-      error.id = "dry-run-error";
-      container.prepend(error);
-    } else {
-      error.textContent = panel._dryRunError;
-    }
-    return;
-  }
-  container.querySelector("#dry-run-error")?.remove();
-  if (panel._dryRunPending || !panel._dryRunResult) {
-    if (container.querySelector(".simulation-values")) {
-      return;
-    }
-    let status = container.querySelector(".dry-run-status");
-    if (status) {
-      return;
-    }
-    status = document.createElement("p");
-    status.className = "muted";
-    status.classList.add("dry-run-status");
-    status.textContent = "Calculating preview...";
-    container.append(status);
-    return;
-  }
-  container.querySelector(".dry-run-status")?.remove();
-
-  const result = panel._dryRunResult;
-  let values = container.querySelector(".simulation-values");
-  if (!values) {
-    values = document.createElement("dl");
-    values.className = "simulation-values";
-    container.append(values);
-  }
-  const metrics = [
-    ["Test date and time", new Date(result.simulation_time).toLocaleString(), ""],
-    ["Solar production", result.solar_production_kw, "kW"],
-    ["Extra load", result.extra_load_kw, "kW"],
-    ["Total load", result.load_consumption_kw, "kW"],
-    ["Grid import", result.import_from_grid_kw, "kW"],
-    ["Grid export", result.export_to_grid_kw, "kW"],
-    ["Battery charging", result.battery_charging_kw, "kW"],
-    ["Battery discharging", result.battery_discharging_kw, "kW"],
-    ["Battery state of charge", result.battery_soc_percent, "%"],
-    ["Weighted debit (available power)", result.weighted_debit_kw, "kW"],
-    ["Battery charging mode", result.battery_set_for_charging ? "On" : "Off", ""],
-    ["Solar production window", result.solar_production_time ? "Yes" : "No", ""],
-  ];
-  if (values.children.length !== metrics.length) {
-    values.replaceChildren();
-    for (const [label] of metrics) {
-      const item = document.createElement("div");
-      item.className = "simulation-value";
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const value = document.createElement("dd");
-      item.append(term, value);
-      values.append(item);
-    }
-  }
-  metrics.forEach(([, rawValue, unit], index) => {
-    values.children[index].querySelector("dd").textContent =
-      typeof rawValue === "number"
-        ? `${rawValue.toFixed(2)} ${unit}`.trim()
-        : rawValue;
-  });
-  const activeDaySample = panel._daySimulationResult?.samples?.[
-    panel._daySimulationIndex
-  ];
-  if (activeDaySample) {
-    updateDryRunMetrics(panel, activeDaySample);
-  }
-
-  const devicesContainer = panel.shadowRoot.querySelector("#dry-run-devices") || container;
   let table = devicesContainer.querySelector(".simulation-table");
   if (!table) {
     const heading = document.createElement("h2");
@@ -464,9 +231,7 @@ export function renderDryRunResults(panel) {
       });
     }
   }
-  const enabled = new Set(
-    activeDaySample?.enabled_profile_ids ?? result.enabled_profile_ids,
-  );
+  const enabled = new Set(enabledProfileIds);
   profiles.forEach((profile, index) => {
     const row = body.rows[index];
     const isEnabled = enabled.has(profile.profile_id);
@@ -550,10 +315,8 @@ export function startDaySimulationPlayback(panel) {
       stopDaySimulationPlayback(panel);
     }
     updateDaySimulationSample(panel);
-    panel._scheduleDryRun();
   }, DAY_SIMULATION_STEP_MS);
   updateDaySimulationSample(panel);
-  panel._scheduleDryRun();
 }
 
 export function stopDaySimulationPlayback(panel) {
@@ -578,6 +341,12 @@ export function updateDaySimulationPlaybackButton(panel) {
   button.disabled =
     panel._daySimulationPending ||
     (panel._daySimulationResult?.samples?.length ?? 0) < 2;
+  const cursor = panel.shadowRoot.querySelector('[name="test_time_hours"]');
+  if (cursor) {
+    cursor.disabled =
+      panel._daySimulationPending ||
+      (panel._daySimulationResult?.samples?.length ?? 0) < 2;
+  }
 }
 
 export function findDaySimulationSampleIndex(panel, hours) {
@@ -600,12 +369,7 @@ export function updateDaySimulationSample(panel) {
   const result = panel._daySimulationResult;
   const sample = result?.samples?.[panel._daySimulationIndex];
   if (!sample) {
-    if (panel._dryRunResult) {
-      updateSimulationPreviewTable(
-        panel,
-        panel._dryRunResult.enabled_profile_ids,
-      );
-    }
+    renderSimulationSampleTable(panel, []);
     updateSolarCurveCursor(panel);
     return;
   }
@@ -615,8 +379,7 @@ export function updateDaySimulationSample(panel) {
   const testTime = panel.shadowRoot.querySelector('[name="test_time_hours"]');
   if (testTime) {
     testTime.value = String(panel._dryRunInputs.test_time_hours);
-    const value = testTime.closest(".range-control")
-      ?.querySelector(".range-heading strong");
+    const value = panel.shadowRoot.querySelector("#day-simulation-time-value");
     if (value) {
       value.textContent = formatDryRunTime(
         panel._dryRunInputs.test_time_hours,
@@ -624,39 +387,18 @@ export function updateDaySimulationSample(panel) {
     }
   }
 
-  for (const [key, rawValue] of [
-    ["solar_production_kw", sample.solar_production_kw],
-    ["extra_load_kw", sample.extra_load_kw],
-    ["battery_soc_percent", sample.battery_soc_percent],
-  ]) {
-    panel._dryRunInputs[key] = rawValue;
-    const input = panel.shadowRoot.querySelector(`[name="${key}"]`);
-    if (input) {
-      input.max = String(Math.max(Number(input.max), rawValue));
-      input.value = String(rawValue);
-      const value = input.closest(".range-control")
-        ?.querySelector(".range-heading strong");
-      if (value) {
-        value.textContent = `${rawValue.toFixed(1)} ${
-          key === "battery_soc_percent" ? "%" : "kW"
-        }`;
-      }
-    }
-  }
-
   updateDryRunMetrics(panel, sample);
-  updateSimulationPreviewTable(panel, sample.enabled_profile_ids);
+  renderSimulationSampleTable(panel, sample.enabled_profile_ids);
   updateSolarCurveCursor(panel);
 }
 
 export function updateDryRunMetrics(panel, sample) {
-  const values = panel.shadowRoot.querySelector(
-    "#dry-run-results .simulation-values",
-  );
-  if (!values) {
+  const container = panel.shadowRoot.querySelector("#dry-run-results");
+  if (!container) {
     return;
   }
-  const metrics = new Map([
+  let values = container.querySelector(".simulation-values");
+  const metrics = [
     ["Test date and time", new Date(sample.time).toLocaleString()],
     ["Solar production", `${sample.solar_production_kw.toFixed(2)} kW`],
     ["Extra load", `${sample.extra_load_kw.toFixed(2)} kW`],
@@ -670,13 +412,25 @@ export function updateDryRunMetrics(panel, sample) {
       "Weighted debit (available power)",
       `${sample.weighted_debit_kw.toFixed(2)} kW`,
     ],
-  ]);
-  for (const item of values.children) {
-    const label = item.querySelector("dt")?.textContent;
-    if (metrics.has(label)) {
-      item.querySelector("dd").textContent = metrics.get(label);
+  ];
+  if (!values || values.children.length !== metrics.length) {
+    container.replaceChildren();
+    values = document.createElement("dl");
+    values.className = "simulation-values";
+    for (const [label] of metrics) {
+      const item = document.createElement("div");
+      item.className = "simulation-value";
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const value = document.createElement("dd");
+      item.append(term, value);
+      values.append(item);
     }
+    container.append(values);
   }
+  metrics.forEach(([, text], index) => {
+    values.children[index].querySelector("dd").textContent = text;
+  });
 }
 
 export function updateSimulationPreviewTable(panel, enabledProfileIds) {
@@ -698,21 +452,27 @@ export function updateSimulationPreviewTable(panel, enabledProfileIds) {
 export function renderDaySimulationResults(panel) {
   updateDaySimulationPlaybackButton(panel);
   const container = panel.shadowRoot.querySelector("#day-simulation-results");
+  const metricsContainer = panel.shadowRoot.querySelector("#dry-run-results");
   if (!container) {
     return;
   }
   if (panel._daySimulationError) {
     container.replaceChildren(panel._notice(panel._daySimulationError, "error"));
+    metricsContainer?.replaceChildren();
+    renderSimulationSampleTable(panel, []);
     return;
   }
   if (panel._daySimulationPending) {
     container.textContent =
       "Simulating the selected local day in one-minute steps. This is a read-only preview.";
+    metricsContainer?.replaceChildren();
     return;
   }
   const result = panel._daySimulationResult;
   if (!result) {
     container.replaceChildren();
+    metricsContainer?.replaceChildren();
+    renderSimulationSampleTable(panel, []);
     return;
   }
   container.replaceChildren();

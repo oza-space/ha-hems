@@ -40,7 +40,6 @@ from .simulation import (
     WEATHER_PROFILES,
     parse_simulation_datetime,
     simulate_day,
-    simulate_scenario_until_stable,
 )
 from .settings import (
     SettingsConfigurationError,
@@ -56,7 +55,6 @@ WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
 WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
 WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
 WS_APPLY_ACTION = f"{DOMAIN}/apply_device_action"
-WS_SIMULATE = f"{DOMAIN}/simulate"
 WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
 
 
@@ -79,7 +77,6 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
         websocket_api.async_register_command(hass, websocket_apply_device_action)
-        websocket_api.async_register_command(hass, websocket_simulate)
         websocket_api.async_register_command(hass, websocket_simulate_day)
         domain_data["commands_registered"] = True
 
@@ -571,76 +568,6 @@ async def websocket_apply_device_action(
         variable_groups=coordinator.variable_groups,
     )
     connection.send_result(msg["id"], {})
-
-
-@websocket_api.websocket_command(
-    {
-        probatio.Required("type"): WS_SIMULATE,
-        probatio.Required("entry_id"): str,
-        probatio.Required("enabled_profile_ids"): list,
-        probatio.Required("solar_production_kw"): vol.Any(int, float),
-        probatio.Optional("extra_load_kw", default=0.0): vol.Any(int, float),
-        probatio.Required("battery_soc_percent"): vol.Any(int, float),
-        probatio.Required("test_date"): str,
-        probatio.Required("test_time_hours"): vol.Any(int, float),
-    }
-)
-@websocket_api.require_admin
-@callback
-def websocket_simulate(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Calculate a read-only scenario using configured device overrides."""
-    entry_id = msg.get("entry_id")
-    if not isinstance(entry_id, str):
-        connection.send_error(msg["id"], "invalid_format", "An entry ID is required.")
-        return
-
-    coordinator = _get_coordinators(hass).get(entry_id)
-    if coordinator is None:
-        connection.send_error(
-            msg["id"],
-            "entry_not_loaded",
-            "The selected integration entry is not loaded.",
-        )
-        return
-
-    config_entry = hass.config_entries.async_get_entry(entry_id)
-    if config_entry is None:
-        connection.send_error(msg["id"], "entry_not_found", "Config entry not found.")
-        return
-
-    try:
-        profiles = list(coordinator.profiles)
-        try:
-            overrides = get_device_overrides(dict(config_entry.options), profiles)
-        except DeviceConfigurationError:
-            overrides = []
-        enabled_profile_ids = msg["enabled_profile_ids"]
-        now = parse_simulation_datetime(
-            msg["test_date"],
-            msg["test_time_hours"],
-            dt_util.get_default_time_zone(),
-        )
-        simulation = simulate_scenario_until_stable(
-            profiles,
-            coordinator.settings["algorithm"],
-            variable_groups=coordinator.variable_groups,
-            overrides=overrides,
-            previous_enabled_profile_ids=enabled_profile_ids,
-            latitude=coordinator.latitude,
-            longitude=coordinator.longitude,
-            panel_tilt_degrees=coordinator.settings["panel_tilt_degrees"],
-            solar_production_kw=msg["solar_production_kw"],
-            extra_load_kw=msg["extra_load_kw"],
-            battery_soc_percent=msg["battery_soc_percent"],
-            now=now,
-        )
-    except (DeviceConfigurationError, ValueError, OverflowError) as err:
-        connection.send_error(msg["id"], "invalid_simulation", str(err))
-        return
-
-    connection.send_result(msg["id"], simulation)
 
 
 @websocket_api.websocket_command(

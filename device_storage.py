@@ -209,14 +209,9 @@ def _normalize_device_lenient(
         )
         group_id = parsed[0] if parsed is not None else profile_id
 
-    enabled = item.get("enabled", True)
-    if not isinstance(enabled, bool):
-        enabled = True
-
     return {
         "profile_id": profile_id,
         "device_group_id": group_id,
-        "enabled": enabled,
     }
 
 
