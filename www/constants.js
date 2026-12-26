@@ -80,7 +80,6 @@ export const DETECTED_POWER_UNIT_SCALES = {
 };
 
 export const ENTITY_FIELDS = [
-  ["load_consumption_power", "Load consumption power", "sensor"],
   ["import_from_grid_power", "Import from grid power", "sensor"],
   ["export_to_grid_power", "Export to grid power", "sensor"],
   ["battery_charging_power", "Battery charging power", "sensor"],

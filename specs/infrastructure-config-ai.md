@@ -51,7 +51,6 @@
     - Explicit `"W"` → `* 0.001`, `"kW"` → `* 1.0`.
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
   - `state_of_charge` uses `getSensorValue(entity_id, settings["state_of_charge_scale"])`.
-  - **Note:** `load_consumption_power` is tracked in settings validation, but `_async_update_data()` does **not** read or pass it to `StateInput`.
 - **Startup state reconciliation (`actuator.py` + `coordinator.py`):**
   - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`, skipped in `dry_run_mode`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
   - For each group, configured non-off presets (`presets[1:]`) whose actions all match live HA state are candidates. The single most specific match (highest action count) is restored into `enabled_profile_ids` and `enabled_device_power_kw`; exact ties log a warning and are skipped. Groups whose preset entities are still `unknown`/`unavailable` remain pending and are retried on subsequent ticks.
@@ -94,8 +93,7 @@ version: 1
 settings:
   enabled: true
   power_units:
-    load_consumption_power: auto   # auto | W | kW
-    import_from_grid_power: auto
+    import_from_grid_power: auto   # auto | W | kW
     export_to_grid_power: auto
     battery_charging_power: auto
     battery_discharging_power: auto
@@ -107,7 +105,6 @@ settings:
   longitude: 0.0                   # null or float (-180..180)
   panel_tilt_degrees: 32.0
   sensor_entities:
-    load_consumption_power: sensor.tpj2bm207x_load_consumption_power
     import_from_grid_power: sensor.tpj2bm207x_import_from_grid_power
     export_to_grid_power: sensor.tpj2bm207x_export_to_grid_power
     battery_charging_power: sensor.tpj2bm207x_battery_charging_power

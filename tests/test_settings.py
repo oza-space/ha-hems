@@ -47,14 +47,14 @@ class TestSettingsValidation(unittest.TestCase):
         first = default_settings()
         second = default_settings()
         first["sensor_entities"]["state_of_charge"] = "sensor.other"
-        first["power_units"]["load_consumption_power"] = "W"
+        first["power_units"]["import_from_grid_power"] = "W"
         self.assertEqual(
             second["sensor_entities"]["state_of_charge"],
             DEFAULT_SENSOR_ENTITIES["state_of_charge"],
         )
         self.assertEqual(
-            second["power_units"]["load_consumption_power"],
-            DEFAULT_POWER_UNITS["load_consumption_power"],
+            second["power_units"]["import_from_grid_power"],
+            DEFAULT_POWER_UNITS["import_from_grid_power"],
         )
 
     def test_get_settings_fills_defaults_when_missing(self) -> None:
@@ -76,9 +76,19 @@ class TestSettingsValidation(unittest.TestCase):
         self.assertFalse(result["enabled"])
         self.assertEqual(result["sensor_entities"], DEFAULT_SENSOR_ENTITIES)
 
+    def test_validate_settings_partial_ignores_legacy_load_consumption_power(
+        self,
+    ) -> None:
+        raw = default_settings()
+        raw["sensor_entities"]["load_consumption_power"] = "sensor.legacy_load"
+        raw["power_units"]["load_consumption_power"] = "W"
+        loaded = validate_settings(raw, partial=True)
+        self.assertNotIn("load_consumption_power", loaded["sensor_entities"])
+        self.assertNotIn("load_consumption_power", loaded["power_units"])
+
     def test_validate_settings_rejects_invalid_power_unit(self) -> None:
         settings = default_settings()
-        settings["power_units"]["load_consumption_power"] = "MW"
+        settings["power_units"]["import_from_grid_power"] = "MW"
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 
