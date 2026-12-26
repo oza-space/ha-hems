@@ -307,10 +307,14 @@ def parse_preset_id(
         group_id = get_group_id(group)
         if not group_id:
             continue
-        prefix = f"{group_id}_"
-        if preset_id.startswith(prefix):
-            preset_name = preset_id[len(prefix):]
-            if preset_name:
+        presets = group.get("presets", [])
+        if not isinstance(presets, Iterable) or isinstance(presets, (str, bytes)):
+            continue
+        for preset in presets:
+            if not isinstance(preset, Mapping):
+                continue
+            preset_name = str(preset.get("name") or "").strip()
+            if preset_name and format_preset_id(group_id, preset_name) == preset_id:
                 return group_id, preset_name
     return None
 

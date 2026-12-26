@@ -18,12 +18,9 @@ class HemsPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._entries = [];
     this._selectedEntryId = "";
-    this._draft = null;
-    this._editingId = null;
     this._message = "";
     this._error = "";
     this._loading = false;
-    this._overrideHours = {};
     this._overrideDurations = {};
     this._openOverrideId = null;
     this._settingsDraft = null;
@@ -186,10 +183,6 @@ class HemsPanel extends HTMLElement {
           <label class="entry-selector">Configuration
             <select id="entry-selector"></select>
           </label>
-          <div class="actions">
-            <button id="refresh">Refresh status</button>
-            <button id="add" class="primary">Add profile</button>
-          </div>
         </div>
         <nav class="tabs" aria-label="Home Energy Management System settings">
           <button type="button" id="priorities-tab">Priorities</button>
@@ -216,14 +209,12 @@ class HemsPanel extends HTMLElement {
       option.textContent = entry.title;
       selector.append(option);
     }
-    selector.closest(".entry-selector").hidden = this._entries.length < 2;
+    selector.closest(".toolbar").hidden = this._entries.length < 2;
     selector.value = this._selectedEntryId;
     selector.disabled = this._loading || this._entries.length < 2;
     selector.addEventListener("change", () => {
       this._stopDaySimulationPlayback();
       this._selectedEntryId = selector.value;
-      this._draft = null;
-      this._editingId = null;
       this._settingsDraft = null;
       this._activeTab = "priorities";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
@@ -242,52 +233,23 @@ class HemsPanel extends HTMLElement {
       this._stopDaySimulationPlayback();
       this._activeTab = "priorities";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
-      this._draft = null;
-      this._editingId = null;
       this._render();
     });
     devicesTab.addEventListener("click", () => {
       this._stopDaySimulationPlayback();
       this._activeTab = "devices";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
-      this._draft = null;
-      this._editingId = null;
       this._render();
     });
     dryRunTab.addEventListener("click", () => {
       this._activeTab = "dry-run";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
-      this._draft = null;
-      this._editingId = null;
       this._render();
     });
     advancedTab.addEventListener("click", () => {
       this._stopDaySimulationPlayback();
       this._activeTab = "advanced";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
-      this._draft = null;
-      this._editingId = null;
-      this._render();
-    });
-
-    const refresh = root.querySelector("#refresh");
-    refresh.disabled = this._loading;
-    refresh.addEventListener("click", () => this._refreshStatus());
-    const add = root.querySelector("#add");
-    add.hidden =
-      !this._entry ||
-      !["devices", "dry-run"].includes(this._activeTab);
-    add.disabled = this._loading;
-    add.addEventListener("click", () => {
-      this._stopDaySimulationPlayback();
-      this._activeTab = "devices";
-      this._editingId = null;
-      this._draft = {
-        profile_id: "",
-        device_group_id: "",
-        variable_power: false,
-        max_power_kw: 1,
-      };
       this._render();
     });
 
@@ -359,28 +321,6 @@ class HemsPanel extends HTMLElement {
     }
     const unit = raw.trim();
     return Object.hasOwn(DETECTED_POWER_UNIT_SCALES, unit) ? unit : null;
-  }
-
-  async _refreshStatus() {
-    if (!this._entry || this._loading) {
-      return;
-    }
-    const entryId = this._entry.entry_id;
-    this._loading = true;
-    this._render();
-    try {
-      await this._hass.callWS({
-        type: `${DOMAIN}/refresh_status`,
-        entry_id: entryId,
-      });
-      this._loading = false;
-      await this._load({ preserveDryRun: true });
-    } catch (error) {
-      this._error = error.message || "Could not refresh device status.";
-    } finally {
-      this._loading = false;
-      this._render();
-    }
   }
 
   _statusCard() {
@@ -460,8 +400,6 @@ class HemsPanel extends HTMLElement {
         entry_id: this._entry.entry_id,
         devices: profiles,
       });
-      this._draft = null;
-      this._editingId = null;
       this._message = successMessage;
       this._loading = false;
       await this._load();
@@ -523,28 +461,6 @@ class HemsPanel extends HTMLElement {
       profiles[index],
     ];
     this._save(profiles);
-  }
-
-  _edit(profile) {
-    this._editingId = profile.profile_id;
-    this._draft = {
-      ...profile,
-      entity_id: profile.entity_id ?? null,
-      mode_value: profile.mode_value ?? null,
-      variable_power: profile.device_group_id !== profile.profile_id,
-    };
-    this._render();
-  }
-
-  _remove(profile) {
-    if (!window.confirm(`Remove profile "${profile.profile_id}"?`)) {
-      return;
-    }
-    this._save(
-      this._entry.devices.filter(
-        (item) => item.profile_id !== profile.profile_id,
-      ),
-    );
   }
 
   _button(label, action, disabled = false) {

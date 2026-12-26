@@ -142,6 +142,14 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             variable_groups=self.variable_groups,
         )
 
+    _TRACKED_SENSOR_KEYS = (
+        "import_from_grid_power",
+        "export_to_grid_power",
+        "battery_charging_power",
+        "battery_discharging_power",
+        "state_of_charge",
+    )
+
     @callback
     def async_track_sources(self) -> None:
         """Recalculate whenever a source sensor changes."""
@@ -149,10 +157,12 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         async def _source_changed(event: Event) -> None:
             await self.async_request_refresh()
 
+        entities = self.settings["sensor_entities"]
+        tracked_entities = [entities[key] for key in self._TRACKED_SENSOR_KEYS]
         self.config_entry.async_on_unload(
             async_track_state_change_event(
                 self.hass,
-                list(self.settings["sensor_entities"].values()),
+                tracked_entities,
                 _source_changed,
             )
         )

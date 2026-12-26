@@ -88,7 +88,10 @@ export function renderPriorities(panel, content) {
     const rowWarnings = (panel._entry.entity_warnings || []).filter(
       (w) =>
         w.profile_id === profile.profile_id ||
-        (w.group_id && profile.profile_id.startsWith(`${w.group_id}:`)),
+        (w.group_id === profile.device_group_id &&
+          (!w.preset_name ||
+            w.preset_name === "off" ||
+            `${w.group_id}_${w.preset_name}` === profile.profile_id)),
     );
     if (rowWarnings.length > 0) {
       const warnBadge = document.createElement("span");
