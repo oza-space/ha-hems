@@ -15,7 +15,11 @@ if "hems" not in sys.modules:
     pkg.__path__ = [str(ROOT)]
     sys.modules["hems"] = pkg
 
-from hems.actuator import HomeAssistantActuator, SimulatedActuator
+from hems.actuator import (
+    HomeAssistantActuator,
+    SimulatedActuator,
+    reconcile_enabled_profile_ids,
+)
 from hems.device_config import (
     DeviceConfigurationError,
     format_preset_id,
@@ -317,6 +321,160 @@ class TestVariableDeviceGroups(unittest.TestCase):
         self.assertEqual(states["car"]["preset"], "car1")
         self.assertEqual(len(actuator.actions), 4)
         self.assertEqual(actuator.actions[-1]["action"], "switch.turn_on")
+
+
+class TestStartupReconciliation(unittest.TestCase):
+    def test_reconcile_detects_active_ev_preset(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [
+                {"profile_id": "car_car1", "device_group_id": "car"},
+                {"profile_id": "car_car2", "device_group_id": "car"},
+            ]
+        )
+        hass = FakeHass(
+            {
+                "switch.ev_charger": "on",
+                "number.ev_charger_current": "16",
+                "switch.ev_charger_single_phase": "off",
+            }
+        )
+        self.assertEqual(
+            reconcile_enabled_profile_ids(hass, profiles, groups),
+            ["car_car2"],
+        )
+
+    def test_reconcile_ignores_off_or_unavailable_entities(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [{"profile_id": "car_car1", "device_group_id": "car"}]
+        )
+        hass = FakeHass(
+            {
+                "switch.ev_charger": "on",
+                "number.ev_charger_current": "unavailable",
+                "number.ev_charger_charge_limit": "80",
+                "switch.ev_charger_single_phase": "on",
+            }
+        )
+        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), [])
+
+    def test_reconcile_prefers_most_specific_preset_and_skips_ties(self) -> None:
+        groups = validate_variable_groups(
+            [
+                {
+                    "deviceId": "pump",
+                    "presets": [
+                        {"name": "off", "actions": []},
+                        {
+                            "name": "low",
+                            "max_power_kw": 0.5,
+                            "actions": [
+                                {
+                                    "action": "switch.turn_on",
+                                    "target": {"entity_id": "switch.pump"},
+                                }
+                            ],
+                        },
+                        {
+                            "name": "high",
+                            "max_power_kw": 1.5,
+                            "actions": [
+                                {
+                                    "action": "switch.turn_on",
+                                    "target": {"entity_id": "switch.pump"},
+                                },
+                                {
+                                    "action": "switch.turn_on",
+                                    "target": {"entity_id": "switch.pump_boost"},
+                                },
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "deviceId": "dup",
+                    "presets": [
+                        {"name": "off", "actions": []},
+                        {
+                            "name": "a",
+                            "max_power_kw": 1.0,
+                            "actions": [
+                                {
+                                    "action": "switch.turn_on",
+                                    "target": {"entity_id": "switch.dup"},
+                                }
+                            ],
+                        },
+                        {
+                            "name": "b",
+                            "max_power_kw": 1.0,
+                            "actions": [
+                                {
+                                    "action": "switch.turn_on",
+                                    "target": {"entity_id": "switch.dup"},
+                                }
+                            ],
+                        },
+                    ],
+                },
+            ]
+        )
+        profiles = validate_device_profiles(
+            [
+                {"profile_id": "pump_low", "device_group_id": "pump"},
+                {"profile_id": "pump_high", "device_group_id": "pump"},
+                {"profile_id": "dup_a", "device_group_id": "dup"},
+                {"profile_id": "dup_b", "device_group_id": "dup"},
+            ]
+        )
+        hass = FakeHass(
+            {
+                "switch.pump": "on",
+                "switch.pump_boost": "on",
+                "switch.dup": "on",
+            }
+        )
+        with self.assertLogs("hems.actuator", level="WARNING"):
+            result = reconcile_enabled_profile_ids(hass, profiles, groups)
+        self.assertEqual(result, ["pump_high"])
+
+    def test_reconcile_detects_active_climate_turn_on(self) -> None:
+        groups = validate_variable_groups(
+            [
+                {
+                    "deviceId": "floor",
+                    "presets": [
+                        {
+                            "name": "off",
+                            "actions": [
+                                {
+                                    "action": "climate.turn_off",
+                                    "target": {"entity_id": "climate.bath"},
+                                }
+                            ],
+                        },
+                        {
+                            "name": "on",
+                            "max_power_kw": 0.35,
+                            "actions": [
+                                {
+                                    "action": "climate.turn_on",
+                                    "target": {"entity_id": "climate.bath"},
+                                }
+                            ],
+                        },
+                    ],
+                }
+            ]
+        )
+        profiles = validate_device_profiles(
+            [{"profile_id": "floor_on", "device_group_id": "floor"}]
+        )
+        hass = FakeHass({"climate.bath": "heat"})
+        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), ["floor_on"])
+        hass.states.set("climate.bath", "off")
+        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), [])
 
 
 if __name__ == "__main__":

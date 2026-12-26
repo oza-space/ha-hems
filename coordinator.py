@@ -13,7 +13,12 @@ from homeassistant.helpers.update_coordinator import TimestampDataUpdateCoordina
 
 from .engine import AlgorithmConfig
 
-from .actuator import Actuator, HomeAssistantActuator, SimulatedActuator
+from .actuator import (
+    Actuator,
+    HomeAssistantActuator,
+    SimulatedActuator,
+    reconcile_group_states,
+)
 from .api import API, SensorData, SolInputData
 from .const import (
     FALLBACK_UPDATE_SECONDS,
@@ -96,6 +101,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         self.sensor_warnings: list[str] = []
         self._sensors_unavailable_since: datetime | None = None
         self._sensors_shed_triggered: bool = False
+        self._pending_reconcile_group_ids: set[str] | None = None
         self._update_lock = asyncio.Lock()
 
         # Initialise logic here
@@ -361,6 +367,48 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         async with self._update_lock:
             await self._apply_group_action_unlocked(profile_id, enabled)
 
+    def _reconcile_startup_state(self) -> None:
+        """Infer active presets from live HA entity states, retrying unavailable groups."""
+        if self.dry_run_mode:
+            self._pending_reconcile_group_ids = set()
+            return
+        if self._pending_reconcile_group_ids is None:
+            self._pending_reconcile_group_ids = {
+                get_group_id(group)
+                for group in self.variable_groups
+                if get_group_id(group)
+            }
+        if not self._pending_reconcile_group_ids:
+            return
+        reconciled_ids, still_pending = reconcile_group_states(
+            self.hass,
+            self.profiles,
+            self.variable_groups,
+            group_ids=self._pending_reconcile_group_ids,
+        )
+        self._pending_reconcile_group_ids = still_pending
+        if not reconciled_ids:
+            return
+        next_enabled_ids = list(self.data.enabled_profile_ids)
+        for pid in reconciled_ids:
+            if pid not in next_enabled_ids:
+                next_enabled_ids.append(pid)
+        preset_power = build_preset_power_map(self.variable_groups)
+        next_power_kw = sum(
+            preset_power.get(pid, 0.0) for pid in next_enabled_ids
+        )
+        self.data = SensorData(
+            prevSolarDebitKw=self.data.prevSolarDebitKw,
+            battery_set_for_charging=self.data.battery_set_for_charging,
+            solar_production_time=self.data.solar_production_time,
+            enabled_profile_ids=next_enabled_ids,
+            enabled_device_power_kw=next_power_kw,
+        )
+        _LOGGER.info(
+            "Reconciled active profiles from Home Assistant state on startup: %s",
+            ", ".join(reconciled_ids),
+        )
+
     async def _async_update_data(self) -> SensorData:
         """Recalculate device allocation from current sensor readings and apply actions."""
         async with self._update_lock:
@@ -389,6 +437,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
                 )
                 if elapsed_seconds >= timeout_seconds:
                     if not self._sensors_shed_triggered:
+                        self._reconcile_startup_state()
                         _LOGGER.warning(
                             "Required sensors unavailable for %.0fs (timeout %.0fs): %s. Shedding all devices and continuing to probe.",
                             elapsed_seconds,
@@ -424,6 +473,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
                     )
                 self._fire_status_event(now)
                 return self.data
+
+            self._reconcile_startup_state()
 
             if self._sensors_unavailable_since is not None:
                 _LOGGER.info(

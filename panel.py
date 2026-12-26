@@ -82,9 +82,11 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         domain_data["commands_registered"] = True
 
     if not domain_data.get("panel_registered"):
-        panel_file = Path(__file__).parent / "www" / "panel.js"
-        panel_bytes = await hass.async_add_executor_job(panel_file.read_bytes)
-        panel_asset_hash = sha256(panel_bytes).hexdigest()[:12]
+        www_dir = Path(__file__).parent / "www"
+        hasher = sha256()
+        for js_file in sorted(www_dir.glob("*.js")):
+            hasher.update(await hass.async_add_executor_job(js_file.read_bytes))
+        panel_asset_hash = hasher.hexdigest()[:12]
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=PANEL_URL_PATH,

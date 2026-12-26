@@ -33,6 +33,7 @@
 - Row styling:
   - Active override ON → `override-on-row` (green tint)
   - Active override OFF → `override-off-row` (red tint)
+  - Enabled by automation (`enabled_profile_ids`, no active override) → `enabled-device-row` (green tint)
 - Edit submenu (toggled per row via `_openOverrideId`):
   - Duration `<select>`: `1/5/10/20/30/40/50 min`, `1h..24h`. Default `"30"` (30 min). Stored per `profile_id` in `_overrideDurations`.
   - **On / Off buttons:** calls `hems/set_device_override` with `hours = Number(val) / 60`.

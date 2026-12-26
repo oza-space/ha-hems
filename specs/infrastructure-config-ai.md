@@ -52,6 +52,9 @@
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
   - `state_of_charge` uses `getSensorValue(entity_id, settings["state_of_charge_scale"])`.
   - **Note:** `load_consumption_power` is tracked in `async_track_sources()` and validated in settings, but `_async_update_data()` does **not** read or pass it to `SolInputData`.
+- **Startup state reconciliation (`actuator.py` + `coordinator.py`):**
+  - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`, skipped in `dry_run_mode`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
+  - For each group, configured non-off presets (`presets[1:]`) whose actions all match live HA state are candidates. The single most specific match (highest action count) is restored into `enabled_profile_ids` and `enabled_device_power_kw`; exact ties log a warning and are skipped. Groups whose preset entities are still `unknown`/`unavailable` remain pending and are retried on subsequent ticks.
 - **Disabled behavior (`not self.enabled`):** Skips sensor reads, engine calculation, and actuation; still updates `last_successful_update` and fires `hems_status_updated` with existing state.
 - **Live update & concurrency control:**
   - `self._update_lock = asyncio.Lock()` serializes `_async_update_data()`, `async_apply_manual_override(...)`, and `async_apply_manual_action(...)` so scheduled/sensor refreshes and manual commands never interleave actuator calls.
@@ -178,7 +181,7 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
 
 ## 5. Actuation Layer (`actuator.py`)
 
-Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `SimulatedActuator` output shape are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy).
+Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `SimulatedActuator` output shape are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy). `action_matches_state(hass, action_def)` is shared between idempotent service skipping and `reconcile_enabled_profile_ids(...)` on startup.
 
 ## 6. Panel Registration & WebSocket API (`panel.py`)
 
