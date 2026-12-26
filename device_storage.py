@@ -20,9 +20,8 @@ from .device_config import (
     DeviceProfile,
     VariableDeviceGroup,
     default_device_profiles,
-    match_unbound_profiles,
-    parse_composite_device_id,
-    parse_preset_id,
+    get_group_id,
+    parse_group_profile_id,
 )
 from .settings import SettingsConfigurationError, get_settings, validate_settings
 
@@ -199,14 +198,12 @@ def _resolve_preset_max_power_kw(
     """Look up max_power_kw from the matching preset in variable_groups."""
     if not variable_groups:
         return None
-    parsed = parse_preset_id(profile_id, variable_groups)
-    if parsed is None:
-        parsed = parse_composite_device_id(profile_id)
+    parsed = parse_group_profile_id(profile_id, variable_groups)
     if parsed is None:
         return None
     group_id, preset_name = parsed
     for group in variable_groups:
-        gid = str(group.get("deviceId") or group.get("id") or "").strip()
+        gid = get_group_id(group)
         if gid != group_id:
             continue
         for preset in group.get("presets", []):
@@ -233,7 +230,11 @@ def _normalize_device_lenient(
     if isinstance(raw_group_id, str) and raw_group_id.strip():
         group_id = raw_group_id.strip()
     else:
-        parsed = parse_composite_device_id(profile_id)
+        parsed = (
+            parse_group_profile_id(profile_id, variable_groups)
+            if variable_groups
+            else None
+        )
         group_id = parsed[0] if parsed is not None else profile_id
     preset_power_kw = _resolve_preset_max_power_kw(profile_id, variable_groups)
     if preset_power_kw is not None:
@@ -247,12 +248,6 @@ def _normalize_device_lenient(
         except (TypeError, ValueError):
             max_power_kw = 1.0
 
-    entity_id = item.get("entity_id")
-    if isinstance(entity_id, str):
-        entity_id = entity_id.strip() or None
-    elif entity_id is not None:
-        entity_id = str(entity_id)
-
     enabled = item.get("enabled", True)
     if not isinstance(enabled, bool):
         enabled = True
@@ -261,8 +256,6 @@ def _normalize_device_lenient(
         "profile_id": profile_id,
         "device_group_id": group_id,
         "max_power_kw": max_power_kw,
-        "entity_id": entity_id,
-        "mode_value": item.get("mode_value"),
         "enabled": enabled,
     }
 
@@ -288,7 +281,7 @@ def _normalize_action_lenient(action_item: Any) -> dict[str, Any] | None:
 
 def _normalize_group_lenient(item: dict[str, Any], index: int) -> dict[str, Any]:
     """Normalize a variable device group entry per spec without crashing on bad entities."""
-    device_id = str(item.get("deviceId") or item.get("id") or f"group_{index + 1}").strip()
+    device_id = get_group_id(item) or f"group_{index + 1}"
 
     raw_presets = item.get("presets", [])
     presets: list[dict[str, Any]] = []
@@ -391,11 +384,6 @@ async def async_load_or_migrate_device_config(
         variable_groups = []
 
     try:
-        devices, _ = match_unbound_profiles(devices, hass.states.async_entity_ids())
-    except Exception:  # noqa: BLE001 - migration matching must be non-fatal
-        pass
-
-    try:
         await hass.async_add_executor_job(_save_yaml_sync, path, devices, variable_groups, settings)
         _LOGGER.info("Migrated Home Energy Management System configuration to %s", path)
     except Exception as err:  # noqa: BLE001 - do not block startup on write failure
@@ -426,7 +414,7 @@ def check_entity_health(
     groups_by_id: dict[str, dict[str, Any]] = {}
 
     for group in variable_groups:
-        group_id = str(group.get("deviceId") or group.get("id") or "")
+        group_id = get_group_id(group)
         groups_by_id[group_id] = group
 
         presets = group.get("presets", [])
@@ -509,34 +497,8 @@ def check_entity_health(
 
     for profile in devices:
         profile_id = str(profile.get("profile_id") or "")
-        entity_id = profile.get("entity_id")
-        if entity_id:
-            e_id = str(entity_id).strip()
-            if _ENTITY_ID_RE.match(e_id) is None:
-                warnings.append(
-                    {
-                        "scope": "device",
-                        "profile_id": profile_id,
-                        "entity_id": e_id,
-                        "code": "invalid_entity_id",
-                        "message": f"Entity '{e_id}' is not a valid entity ID.",
-                    }
-                )
-            elif hass.states.get(e_id) is None:
-                warnings.append(
-                    {
-                        "scope": "device",
-                        "profile_id": profile_id,
-                        "entity_id": e_id,
-                        "code": "missing_entity",
-                        "message": f"Entity '{e_id}' does not exist in Home Assistant.",
-                    }
-                )
-
         if variable_groups:
-            parsed = parse_preset_id(profile_id, variable_groups)
-            if parsed is None:
-                parsed = parse_composite_device_id(profile_id)
+            parsed = parse_group_profile_id(profile_id, variable_groups)
             if parsed is None:
                 warnings.append(
                     {

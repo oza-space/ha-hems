@@ -572,9 +572,11 @@ class HemsPanel extends HTMLElement {
         hours,
       });
       this._loading = false;
+      const totalMinutes = Math.round(Number(hours) * 60);
+      const formattedDuration = `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, "0")}`;
       this._message = enabled
-        ? `${profile.device_group_id} turned On and excluded from automation for ${hours} hour(s).`
-        : `${profile.device_group_id} turned Off and excluded from automation for ${hours} hour(s).`;
+        ? `${profile.device_group_id} turned On and excluded from automation for ${formattedDuration}.`
+        : `${profile.device_group_id} turned Off and excluded from automation for ${formattedDuration}.`;
       await this._load();
     } catch (error) {
       this._error = error.message || "Could not set the device override.";

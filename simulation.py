@@ -10,6 +10,7 @@ from .api import API, SolInputData
 from .engine import AlgorithmConfig
 from .engine.solar import (
     panel_direct_sun_factor,
+    refine_horizon_crossing,
     solar_elevation_degrees,
 )
 
@@ -163,8 +164,7 @@ def simulate_scenario(
             panel_tilt_degrees=panel_tilt_degrees,
             now=now,
             prevSolarDebitKw=previous_weighted_debit_kw,
-            enabled_devices=str(list(previous_enabled_profile_ids)),
-            pLoadKw=load_consumption_kw,
+            enabled_profile_ids=tuple(previous_enabled_profile_ids),
             pImportingKw=import_from_grid_kw,
             pExportingKw=export_to_grid_kw,
             pBattery_charging=battery_charging_kw,
@@ -230,8 +230,6 @@ def simulate_scenario_until_stable(
         next_enabled_profile_ids = result["enabled_profile_ids"]
         weighted_debit_kw = result["weighted_debit_kw"]
         next_profile_set = tuple(next_enabled_profile_ids)
-        if next_profile_set == tuple(enabled_profile_ids):
-            return result
         if next_profile_set in seen_profile_sets:
             return result
         seen_profile_sets.add(next_profile_set)
@@ -379,8 +377,7 @@ def simulate_day(
                 panel_tilt_degrees=panel_tilt_degrees,
                 now=now,
                 prevSolarDebitKw=weighted_debit_kw,
-                enabled_devices=str(list(enabled_profile_ids)),
-                pLoadKw=load_kw,
+                enabled_profile_ids=tuple(enabled_profile_ids),
                 pImportingKw=import_from_grid_kw,
                 pExportingKw=export_to_grid_kw,
                 pBattery_charging=battery_charging_kw,
@@ -482,7 +479,7 @@ def _solar_cutoffs(
             latitude, longitude, current_time.astimezone(time_zone)
         )
         if previous_elevation <= 0 < current_elevation and sunrise is None:
-            sunrise = _refine_horizon_crossing(
+            sunrise = refine_horizon_crossing(
                 previous_time,
                 current_time,
                 latitude,
@@ -491,7 +488,7 @@ def _solar_cutoffs(
                 rising=True,
             )
         elif previous_elevation > 0 >= current_elevation and sunset is None:
-            sunset = _refine_horizon_crossing(
+            sunset = refine_horizon_crossing(
                 previous_time,
                 current_time,
                 latitude,
@@ -509,28 +506,6 @@ def _solar_cutoffs(
         sunrise.astimezone(time_zone) if sunrise is not None else None,
         sunset.astimezone(time_zone) if sunset is not None else None,
     )
-
-
-def _refine_horizon_crossing(
-    start: datetime,
-    end: datetime,
-    latitude: float,
-    longitude: float,
-    time_zone: tzinfo,
-    *,
-    rising: bool,
-) -> datetime:
-    """Binary-search a minute-scale horizon crossing to one-second precision."""
-    while (end - start).total_seconds() > 1:
-        midpoint = start + (end - start) / 2
-        elevation = solar_elevation_degrees(
-            latitude, longitude, midpoint.astimezone(time_zone)
-        )
-        if (elevation > 0) == rising:
-            end = midpoint
-        else:
-            start = midpoint
-    return end
 
 
 def _weather_multiplier(
