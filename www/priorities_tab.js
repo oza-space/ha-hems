@@ -144,6 +144,7 @@ export function renderPriorities(panel, content) {
       );
       const options = [
         { value: "indefinite", label: "Indefinite" },
+        { value: "1", label: "1 min" },
         { value: "5", label: "5 min" },
         { value: "10", label: "10 min" },
         { value: "20", label: "20 min" },

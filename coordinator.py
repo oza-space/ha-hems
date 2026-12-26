@@ -115,6 +115,19 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             AlgorithmConfig(**self.settings["algorithm"]),
         )
 
+    def update_overrides(self, options: dict) -> None:
+        """Rebuild the API engine with updated device overrides without reloading."""
+        try:
+            device_overrides = get_device_overrides(options, self.profiles)
+        except Exception as err:  # noqa: BLE001 - stale overrides must not break updates
+            _LOGGER.warning("Ignoring invalid device_overrides update: %s", err)
+            device_overrides = []
+        self.api = API(
+            self.profiles,
+            device_overrides,
+            AlgorithmConfig(**self.settings["algorithm"]),
+        )
+
     @callback
     def async_track_sources(self) -> None:
         """Recalculate whenever a source sensor changes."""
