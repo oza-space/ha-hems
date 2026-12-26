@@ -53,9 +53,13 @@
   - `state_of_charge` uses `getSensorValue(entity_id, settings["state_of_charge_scale"])`.
   - **Note:** `load_consumption_power` is tracked in `async_track_sources()` and validated in settings, but `_async_update_data()` does **not** read or pass it to `SolInputData`.
 - **Disabled behavior (`not self.enabled`):** Skips sensor reads, engine calculation, and actuation; still updates `last_successful_update` and fires `hems_status_updated` with existing state.
-- **Live update methods:**
-  - `update_overrides(options)`: replaces `self.api._engine.overrides` in-place (preserves engine & PID state).
-  - `update_profiles(profiles, variable_groups=None)`: rebuilds `self.api = API(...)` (resets engine & PID state).
+- **Live update & concurrency control:**
+  - `self._update_lock = asyncio.Lock()` serializes `_async_update_data()`, `async_apply_manual_override(...)`, and `async_apply_manual_action(...)` so scheduled/sensor refreshes and manual commands never interleave actuator calls.
+  - `update_overrides(overrides)`: replaces `self.api._engine.overrides` in-place (preserves engine & PID state).
+  - `update_profiles(profiles, variable_groups=None, device_overrides=None)`: rebuilds `self.api = API(...)` (resets engine & PID state).
+  - `_apply_group_action_unlocked(profile_id, enabled)`: actuates only the target device group (with fallback `previous_enabled_profile_ids = [profile_id]` on manual OFF so `off` actions still run if the group was inactive), merges returned states into `self.device_states` (preventing `SimulatedActuator` from wiping unrelated groups), updates `enabled_profile_ids` and recomputes `enabled_device_power_kw` via `build_preset_power_map`, and emits `hems_status_updated` using `self.last_successful_update or dt_util.now()`.
+  - `async_apply_manual_override(profile_id, enabled, overrides)`: validates `profile_id` before mutating overrides, updates overrides, and calls `_apply_group_action_unlocked(...)` under `_update_lock`.
+  - `async_apply_manual_action(profile_id, enabled)`: calls `_apply_group_action_unlocked(...)` under `_update_lock`.
 - **Event payload (`hems_status_updated`):**
   ```json
   {
@@ -189,8 +193,8 @@ Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `
 | `hems/save_devices` | `entry_id`, `devices` | Strict validates profiles & group refs (warns on unknown, rejects `off`), writes YAML, calls `coordinator.update_profiles(profiles)`, schedules refresh. Returns `{}`. |
 | `hems/save_variable_groups` | `entry_id`, `variable_groups` | Strict validates groups, handles group renames/deletions and removed presets (see [variable-device-group-ai.md](./variable-device-group-ai.md#3-rename--delete-semantics-panelpy)), writes YAML, calls `coordinator.update_profiles(profiles, groups)`, schedules refresh. Returns `{"entity_warnings": ..., "devices": ...}`. |
 | `hems/save_settings` | `entry_id`, `settings` | Merges into `coordinator.settings`, validates, writes YAML, **reloads the config entry** (resets PID state). Returns `{}`. |
-| `hems/set_device_override` | `entry_id`, `profile_id`, `enabled`, `hours` | Validates & saves override to `hems_config.yaml`, immediately runs `coordinator.actuator.apply(...)` for that profile, calls `coordinator.update_overrides(overrides)` (preserves PID state), schedules refresh. Returns `{}`. |
-| `hems/apply_device_action` | `entry_id`, `profile_id`, `enabled` | Immediately runs `coordinator.actuator.apply(...)` for that profile without changing overrides or priorities. Returns `{}`. |
+| `hems/set_device_override` | `entry_id`, `profile_id`, `enabled`, `hours` | Validates override, writes YAML first, calls `coordinator.async_apply_manual_override(...)` under the update lock (updates overrides and syncs target group state without resetting PID state), schedules refresh. Returns `{}`. |
+| `hems/apply_device_action` | `entry_id`, `profile_id`, `enabled` | Calls `coordinator.async_apply_manual_action(...)` under the coordinator update lock (updates live state without creating an override or changing priorities; the next scheduled tick may revert it). Returns `{}`. |
 | `hems/simulate_day` | `entry_id`, `test_date`, `weather_profile`, `battery_soc_percent`, `extra_load_kw?` | Runs `simulate_day` **without** overrides. Returns `date`, `weather_profile`, `samples`, `summary`. |
 
 Error codes returned: `entry_not_loaded`, `entry_not_found`, `invalid_format`, `invalid_config`, `invalid_override`, `profile_not_found`, `invalid_simulation`.

@@ -72,8 +72,11 @@ def _install_ha_stubs() -> None:
 
 _install_ha_stubs()
 
+from hems.actuator import SimulatedActuator
 from hems.api import SensorData
+from hems.const import STATUS_UPDATE_EVENT
 from hems.coordinator import HemsCoordinator
+from hems.device_config import DeviceConfigurationError
 from hems.settings import default_settings
 
 
@@ -272,6 +275,201 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
         self.assertEqual(len(actuator.calls), 2)
         self.assertEqual(actuator.calls[-1], (["car_1"], []))
         self.assertEqual(hass.bus.events[-1][1]["sensor_warnings"], [])
+
+
+class TestCoordinatorManualActuation(unittest.TestCase):
+    def _build_multi_group_coordinator(
+        self, *, use_simulated_actuator: bool = False
+    ) -> tuple[HemsCoordinator, FakeHass, FakeActuator | SimulatedActuator]:
+        settings = default_settings()
+        settings["dry_run_mode"] = True
+        hass = FakeHass(_make_healthy_states(settings))
+        entry = FakeConfigEntry()
+        profiles = [
+            {"profile_id": "heater_on", "device_group_id": "heater"},
+            {"profile_id": "car_1", "device_group_id": "car"},
+            {"profile_id": "car_2", "device_group_id": "car"},
+        ]
+        groups = [
+            {
+                "deviceId": "heater",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "on", "max_power_kw": 2.0, "actions": []},
+                ],
+            },
+            {
+                "deviceId": "car",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "1", "max_power_kw": 1.4, "actions": []},
+                    {"name": "2", "max_power_kw": 3.6, "actions": []},
+                ],
+            },
+        ]
+        coordinator = HemsCoordinator(
+            hass,
+            entry,
+            settings=settings,
+            profiles=profiles,
+            variable_groups=groups,
+            device_overrides=[],
+        )
+        actuator: FakeActuator | SimulatedActuator = (
+            SimulatedActuator() if use_simulated_actuator else FakeActuator()
+        )
+        coordinator.actuator = actuator
+        coordinator.data = SensorData(
+            prevSolarDebitKw=2.0,
+            battery_set_for_charging=False,
+            solar_production_time=True,
+            enabled_profile_ids=["heater_on", "car_1"],
+            enabled_device_power_kw=3.4,
+        )
+        coordinator.device_states = {
+            "heater_on": {"enabled": True, "simulated": True},
+            "car_1": {"enabled": True, "simulated": True},
+        }
+        return coordinator, hass, actuator
+
+    def test_manual_override_replaces_sibling_preset_and_keeps_other_groups(
+        self,
+    ) -> None:
+        coordinator, hass, actuator = self._build_multi_group_coordinator()
+        override = [
+            {
+                "device_group_id": "car",
+                "enabled": True,
+                "profile_id": "car_2",
+                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            }
+        ]
+
+        asyncio.run(coordinator.async_apply_manual_override("car_2", True, override))
+
+        self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on", "car_2"])
+        self.assertAlmostEqual(coordinator.data.enabled_device_power_kw, 5.6)
+        self.assertEqual(actuator.calls, [(["car_2"], ["car_1"])])
+        self.assertIn("heater_on", coordinator.device_states)
+        self.assertFalse(coordinator.device_states["car_1"]["enabled"])
+        self.assertTrue(coordinator.device_states["car_2"]["enabled"])
+        self.assertEqual(len(coordinator.device_overrides), 1)
+        self.assertEqual(coordinator.device_overrides[0]["profile_id"], "car_2")
+        self.assertEqual(hass.bus.events[-1][0], STATUS_UPDATE_EVENT)
+        self.assertEqual(
+            hass.bus.events[-1][1]["enabled_profile_ids"], ["heater_on", "car_2"]
+        )
+        self.assertAlmostEqual(
+            hass.bus.events[-1][1]["enabled_device_power_kw"], 5.6
+        )
+
+    def test_manual_off_uses_active_group_preset_and_fallback_when_inactive(
+        self,
+    ) -> None:
+        coordinator, _hass, actuator = self._build_multi_group_coordinator()
+
+        # car_1 is active; disabling via car_2 should pass car_1 as previous.
+        asyncio.run(coordinator.async_apply_manual_action("car_2", False))
+        self.assertEqual(actuator.calls, [([], ["car_1"])])
+        self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on"])
+        self.assertAlmostEqual(coordinator.data.enabled_device_power_kw, 2.0)
+
+        # No preset in car is active; disabling via car_1 falls back to ["car_1"].
+        asyncio.run(coordinator.async_apply_manual_action("car_1", False))
+        self.assertEqual(actuator.calls[-1], ([], ["car_1"]))
+        self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on"])
+
+    def test_manual_action_with_simulated_actuator_preserves_other_group_states(
+        self,
+    ) -> None:
+        coordinator, _hass, _actuator = self._build_multi_group_coordinator(
+            use_simulated_actuator=True
+        )
+
+        asyncio.run(coordinator.async_apply_manual_action("car_1", True))
+
+        self.assertIn("heater_on", coordinator.device_states)
+        self.assertTrue(coordinator.device_states["heater_on"]["enabled"])
+        self.assertIn("car_1", coordinator.device_states)
+        self.assertTrue(coordinator.device_states["car_1"]["enabled"])
+        self.assertIn("car", coordinator.device_states)
+        self.assertTrue(coordinator.device_states["car"]["enabled"])
+
+    def test_manual_override_missing_profile_raises_without_mutating_overrides(
+        self,
+    ) -> None:
+        coordinator, _hass, actuator = self._build_multi_group_coordinator()
+        existing_overrides = list(coordinator.device_overrides)
+        new_override = [
+            {
+                "device_group_id": "car",
+                "enabled": True,
+                "profile_id": "car_1",
+                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            }
+        ]
+
+        with self.assertRaises(DeviceConfigurationError):
+            asyncio.run(
+                coordinator.async_apply_manual_override(
+                    "missing_1", True, new_override
+                )
+            )
+
+        self.assertEqual(actuator.calls, [])
+        self.assertEqual(coordinator.device_overrides, existing_overrides)
+
+    def test_update_lock_serializes_update_data_and_manual_action(self) -> None:
+        coordinator, _hass, _actuator = self._build_multi_group_coordinator()
+        coordinator.api.calculateSensors = MagicMock(return_value=coordinator.data)
+
+        class GatedActuator:
+            def __init__(self) -> None:
+                self.in_flight = 0
+                self.max_in_flight = 0
+                self.first_entered = asyncio.Event()
+                self.release = asyncio.Event()
+                self._first = True
+
+            async def apply(
+                self,
+                profiles,
+                enabled_profile_ids,
+                previous_enabled_profile_ids,
+                variable_groups=None,
+            ):
+                self.in_flight += 1
+                self.max_in_flight = max(self.max_in_flight, self.in_flight)
+                if self._first:
+                    self._first = False
+                    self.first_entered.set()
+                    await self.release.wait()
+                await asyncio.sleep(0)
+                self.in_flight -= 1
+                enabled = set(enabled_profile_ids)
+                return {
+                    p["profile_id"]: {
+                        "enabled": p["profile_id"] in enabled,
+                        "simulated": True,
+                    }
+                    for p in profiles
+                }
+
+        gated = GatedActuator()
+        coordinator.actuator = gated
+
+        async def _run() -> None:
+            task_update = asyncio.create_task(coordinator._async_update_data())
+            await gated.first_entered.wait()
+            task_manual = asyncio.create_task(
+                coordinator.async_apply_manual_action("car_1", False)
+            )
+            await asyncio.sleep(0.01)
+            gated.release.set()
+            await asyncio.gather(task_update, task_manual)
+
+        asyncio.run(_run())
+        self.assertEqual(gated.max_in_flight, 1)
 
 
 if __name__ == "__main__":

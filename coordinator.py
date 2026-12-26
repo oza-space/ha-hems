@@ -1,5 +1,6 @@
 """Integration Home Energy Management System  DataUpdateCoordinator."""
 
+import asyncio
 from datetime import datetime, timedelta
 import logging
 
@@ -20,9 +21,12 @@ from .const import (
     UPDATE_COOLDOWN_SECONDS,
 )
 from .device_config import (
+    DeviceConfigurationError,
     DeviceOverride,
+    build_preset_power_map,
     filter_valid_device_overrides,
     get_device_profiles,
+    get_group_id,
     get_variable_groups,
 )
 from .settings import (
@@ -92,6 +96,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         self.sensor_warnings: list[str] = []
         self._sensors_unavailable_since: datetime | None = None
         self._sensors_shed_triggered: bool = False
+        self._update_lock = asyncio.Lock()
 
         # Initialise logic here
         options = dict(config_entry.options)
@@ -280,103 +285,179 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             },
         )
 
+    async def _apply_group_action_unlocked(
+        self, profile_id: str, enabled: bool
+    ) -> None:
+        """Actuate one device group and sync coordinator state. Caller must hold _update_lock."""
+        profile = next(
+            (p for p in self.profiles if p["profile_id"] == profile_id), None
+        )
+        if profile is None:
+            raise DeviceConfigurationError(f"Profile '{profile_id}' not found.")
+
+        target_group_id = profile["device_group_id"]
+        group_profiles = [
+            p for p in self.profiles if p["device_group_id"] == target_group_id
+        ]
+        group_profile_ids = {p["profile_id"] for p in group_profiles}
+        target_groups = [
+            g for g in self.variable_groups if get_group_id(g) == target_group_id
+        ]
+
+        current_enabled = list(self.data.enabled_profile_ids)
+        group_prev_ids = [pid for pid in current_enabled if pid in group_profile_ids]
+        group_next_ids = [profile_id] if enabled else []
+        # On manual OFF, ensure a non-empty previous list so off actions run even if
+        # the coordinator did not consider this group active (e.g., after restart).
+        actuator_prev_ids = (
+            group_prev_ids or ([profile_id] if not enabled else [])
+        )
+
+        updated_states = await self.actuator.apply(
+            group_profiles,
+            group_next_ids,
+            actuator_prev_ids,
+            variable_groups=target_groups,
+        )
+        self.device_states = {**self.device_states, **updated_states}
+
+        next_enabled_ids = [
+            pid for pid in current_enabled if pid not in group_profile_ids
+        ]
+        if enabled:
+            next_enabled_ids.append(profile_id)
+        preset_power = build_preset_power_map(self.variable_groups)
+        next_power_kw = sum(
+            preset_power.get(pid, 0.0) for pid in next_enabled_ids
+        )
+        self.data = SensorData(
+            prevSolarDebitKw=self.data.prevSolarDebitKw,
+            battery_set_for_charging=self.data.battery_set_for_charging,
+            solar_production_time=self.data.solar_production_time,
+            enabled_profile_ids=next_enabled_ids,
+            enabled_device_power_kw=next_power_kw,
+        )
+        self._fire_status_event(self.last_successful_update or dt_util.now())
+
+    async def async_apply_manual_override(
+        self,
+        profile_id: str,
+        enabled: bool,
+        overrides: list[DeviceOverride],
+    ) -> None:
+        """Update overrides and immediately actuate the target group under the update lock."""
+        async with self._update_lock:
+            if not any(p["profile_id"] == profile_id for p in self.profiles):
+                raise DeviceConfigurationError(
+                    f"Profile '{profile_id}' not found."
+                )
+            self.update_overrides(overrides)
+            await self._apply_group_action_unlocked(profile_id, enabled)
+
+    async def async_apply_manual_action(
+        self, profile_id: str, enabled: bool
+    ) -> None:
+        """Execute an immediate manual on/off action for a profile's group under the update lock."""
+        async with self._update_lock:
+            await self._apply_group_action_unlocked(profile_id, enabled)
+
     async def _async_update_data(self) -> SensorData:
         """Recalculate device allocation from current sensor readings and apply actions."""
+        async with self._update_lock:
+            now = dt_util.now()
+            if not self.enabled:
+                self.last_successful_update = now
+                self._fire_status_event(now)
+                return self.data
 
-        now = dt_util.now()
-        if not self.enabled:
-            self.last_successful_update = now
-            self._fire_status_event(now)
-            return self.data
-
-        readings, missing_sensors = self._read_required_sensors()
-        if missing_sensors or readings is None:
-            if self._sensors_unavailable_since is None:
-                self._sensors_unavailable_since = now
-            self.sensor_warnings = [
-                f"Required sensor unavailable or invalid: {entity_id}"
-                for entity_id in missing_sensors
-            ]
-            elapsed_seconds = (
-                now - self._sensors_unavailable_since
-            ).total_seconds()
-            timeout_seconds = float(
-                self.settings.get(
-                    "sensor_unavailable_timeout_seconds",
-                    DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
+            readings, missing_sensors = self._read_required_sensors()
+            if missing_sensors or readings is None:
+                if self._sensors_unavailable_since is None:
+                    self._sensors_unavailable_since = now
+                self.sensor_warnings = [
+                    f"Required sensor unavailable or invalid: {entity_id}"
+                    for entity_id in missing_sensors
+                ]
+                elapsed_seconds = (
+                    now - self._sensors_unavailable_since
+                ).total_seconds()
+                timeout_seconds = float(
+                    self.settings.get(
+                        "sensor_unavailable_timeout_seconds",
+                        DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
+                    )
                 )
-            )
-            if elapsed_seconds >= timeout_seconds:
-                if not self._sensors_shed_triggered:
+                if elapsed_seconds >= timeout_seconds:
+                    if not self._sensors_shed_triggered:
+                        _LOGGER.warning(
+                            "Required sensors unavailable for %.0fs (timeout %.0fs): %s. Shedding all devices and continuing to probe.",
+                            elapsed_seconds,
+                            timeout_seconds,
+                            ", ".join(missing_sensors),
+                        )
+                        previous_enabled_profile_ids = list(
+                            self.data.enabled_profile_ids
+                        )
+                        self.device_states = await self.actuator.apply(
+                            self.profiles,
+                            [],
+                            previous_enabled_profile_ids,
+                            variable_groups=self.variable_groups,
+                        )
+                        self.data = SensorData(
+                            prevSolarDebitKw=self.data.prevSolarDebitKw,
+                            battery_set_for_charging=self.data.battery_set_for_charging,
+                            solar_production_time=self.data.solar_production_time,
+                            enabled_profile_ids=[],
+                            enabled_device_power_kw=0.0,
+                        )
+                        self._sensors_shed_triggered = True
+                    self.sensor_warnings.append(
+                        "All managed devices were shed off after the sensor timeout; continuing to probe until recovery."
+                    )
+                else:
                     _LOGGER.warning(
-                        "Required sensors unavailable for %.0fs (timeout %.0fs): %s. Shedding all devices and continuing to probe.",
+                        "Skipping HEMS calculation; required sensors unavailable (%.0fs / %.0fs): %s",
                         elapsed_seconds,
                         timeout_seconds,
                         ", ".join(missing_sensors),
                     )
-                    previous_enabled_profile_ids = list(
-                        self.data.enabled_profile_ids
-                    )
-                    self.device_states = await self.actuator.apply(
-                        self.profiles,
-                        [],
-                        previous_enabled_profile_ids,
-                        variable_groups=self.variable_groups,
-                    )
-                    self.data = SensorData(
-                        prevSolarDebitKw=self.data.prevSolarDebitKw,
-                        battery_set_for_charging=self.data.battery_set_for_charging,
-                        solar_production_time=self.data.solar_production_time,
-                        enabled_profile_ids=[],
-                        enabled_device_power_kw=0.0,
-                    )
-                    self._sensors_shed_triggered = True
-                self.sensor_warnings.append(
-                    "All managed devices were shed off after the sensor timeout; continuing to probe until recovery."
-                )
-            else:
-                _LOGGER.warning(
-                    "Skipping HEMS calculation; required sensors unavailable (%.0fs / %.0fs): %s",
-                    elapsed_seconds,
-                    timeout_seconds,
-                    ", ".join(missing_sensors),
-                )
-            self._fire_status_event(now)
-            return self.data
+                self._fire_status_event(now)
+                return self.data
 
-        if self._sensors_unavailable_since is not None:
-            _LOGGER.info(
-                "All required sensors recovered; resuming HEMS calculation."
+            if self._sensors_unavailable_since is not None:
+                _LOGGER.info(
+                    "All required sensors recovered; resuming HEMS calculation."
+                )
+                self._sensors_unavailable_since = None
+                self._sensors_shed_triggered = False
+                self.sensor_warnings = []
+
+            inputData = SolInputData(
+                latitude=self.latitude,
+                longitude=self.longitude,
+                panel_tilt_degrees=self.settings["panel_tilt_degrees"],
+                now=now,
+                enabled_profile_ids=tuple(self.data.enabled_profile_ids),
+                pImportingKw=readings["import_from_grid_power"],
+                pExportingKw=readings["export_to_grid_power"],
+                pBattery_charging=readings["battery_charging_power"],
+                pBattery_discharging=readings["battery_discharging_power"],
+                battery_state_percents=readings["state_of_charge"],
+                prevSolarDebitKw=self.data.prevSolarDebitKw,
             )
-            self._sensors_unavailable_since = None
-            self._sensors_shed_triggered = False
-            self.sensor_warnings = []
 
-        inputData = SolInputData(
-            latitude=self.latitude,
-            longitude=self.longitude,
-            panel_tilt_degrees=self.settings["panel_tilt_degrees"],
-            now=now,
-            enabled_profile_ids=tuple(self.data.enabled_profile_ids),
-            pImportingKw=readings["import_from_grid_power"],
-            pExportingKw=readings["export_to_grid_power"],
-            pBattery_charging=readings["battery_charging_power"],
-            pBattery_discharging=readings["battery_discharging_power"],
-            battery_state_percents=readings["state_of_charge"],
-            prevSolarDebitKw=self.data.prevSolarDebitKw,
-        )
+            previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
+            self.data = self.api.calculateSensors(inputData)
+            self.device_states = await self.actuator.apply(
+                self.profiles,
+                self.data.enabled_profile_ids,
+                previous_enabled_profile_ids,
+                variable_groups=self.variable_groups,
+            )
+            last_updated = dt_util.now()
+            self.last_successful_update = last_updated
+            self._fire_status_event(last_updated)
 
-        previous_enabled_profile_ids = list(self.data.enabled_profile_ids)
-        self.data = self.api.calculateSensors(inputData)
-        self.device_states = await self.actuator.apply(
-            self.profiles,
-            self.data.enabled_profile_ids,
-            previous_enabled_profile_ids,
-            variable_groups=self.variable_groups,
-        )
-        last_updated = dt_util.now()
-        self.last_successful_update = last_updated
-        self._fire_status_event(last_updated)
-
-        # What is returned here is stored in self.data by the DataUpdateCoordinator
-        return self.data
+            # What is returned here is stored in self.data by the DataUpdateCoordinator
+            return self.data
