@@ -317,10 +317,40 @@ class TestVariableDeviceGroups(unittest.TestCase):
         states = asyncio.run(
             actuator.apply(profiles, ["car_car1"], [], variable_groups=groups)
         )
-        self.assertTrue(states["car"]["enabled"])
-        self.assertEqual(states["car"]["preset"], "car1")
+        self.assertTrue(states["car_car1"]["enabled"])
+        self.assertTrue(states["car_car1"]["simulated"])
+        self.assertTrue(states["car_car1"]["applied"])
+        self.assertNotIn("car", states)
         self.assertEqual(len(actuator.actions), 4)
         self.assertEqual(actuator.actions[-1]["action"], "switch.turn_on")
+
+    def test_ha_actuator_reports_service_call_error(self) -> None:
+        groups = validate_variable_groups([_ev_charger_group()])
+        profiles = validate_device_profiles(
+            [
+                {"profile_id": "car_car1", "device_group_id": "car"},
+                {"profile_id": "car_car2", "device_group_id": "car"},
+            ]
+        )
+        hass = FakeHass(
+            {
+                "switch.ev_charger": "off",
+                "number.ev_charger_current": "0",
+                "number.ev_charger_charge_limit": "50",
+                "switch.ev_charger_single_phase": "off",
+            },
+            fail_for={"switch.ev_charger"},
+        )
+        actuator = HomeAssistantActuator(hass)
+        states = asyncio.run(
+            actuator.apply(profiles, ["car_car1"], [], variable_groups=groups)
+        )
+        self.assertFalse(states["car_car1"]["applied"])
+        self.assertIn("switch.ev_charger", states["car_car1"]["error"])
+        self.assertFalse(states["car_car1"]["simulated"])
+        self.assertTrue(states["car_car2"]["applied"])
+        self.assertNotIn("error", states["car_car2"])
+        self.assertNotIn("car", states)
 
 
 class TestStartupReconciliation(unittest.TestCase):

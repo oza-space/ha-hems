@@ -181,7 +181,7 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
 
 ## 5. Actuation Layer (`actuator.py`)
 
-Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `SimulatedActuator` output shape are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy). `action_matches_state(hass, action_def)` is shared between idempotent service skipping and `reconcile_enabled_profile_ids(...)` on startup.
+Transition resolution, `HomeAssistantActuator` idempotency/per-profile error reporting, and the uniform `profile_id`-only return contract shared by both `HomeAssistantActuator` and `SimulatedActuator` are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy). `action_matches_state(hass, action_def)` is shared between idempotent service skipping and `reconcile_enabled_profile_ids(...)` on startup.
 
 ## 6. Panel Registration & WebSocket API (`panel.py`)
 
