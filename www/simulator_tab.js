@@ -48,6 +48,7 @@ export function renderDryRun(panel, content) {
   weatherSelect.name = "weather_profile";
   for (const [value, labelText] of [
     ["clear", "Clear sunny day"],
+    ["slightly_cloudy", "Slightly cloudy day"],
     ["cloudy", "Cloudy overcast day"],
     ["partly_cloudy", "Cloud cover from mid-morning"],
   ]) {

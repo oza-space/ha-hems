@@ -88,15 +88,6 @@ export const ENTITY_FIELDS = [
   ["state_of_charge", "Battery state of charge", "sensor"],
 ];
 
-export const SUPPORTED_ENTITY_DOMAINS = [
-  "switch",
-  "input_boolean",
-  "automation",
-  "input_select",
-  "input_number",
-  "climate",
-];
-
 export const POWER_SENSOR_KEYS = ENTITY_FIELDS.map(([key]) => key).filter(
   (key) => key !== "state_of_charge",
 );

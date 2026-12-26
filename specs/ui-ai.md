@@ -7,10 +7,10 @@
 
 | File | Responsibility |
 | --- | --- |
-| `www/constants.js` | Shared constants (`DOMAIN`, `STATUS_EVENT`, `DAY_SIMULATION_STEP_MS`), settings field definitions, power unit maps, `SUPPORTED_ENTITY_DOMAINS`, and inline `PANEL_STYLES` CSS |
-| `www/panel.js` | `HemsPanel` custom element (`hems-panel`): lifecycle, WS calls, event subscription, tab routing, status card, draft/loading/notice state |
+| `www/constants.js` | Shared constants (`DOMAIN`, `STATUS_EVENT`, `DAY_SIMULATION_STEP_MS`), settings field definitions, power unit maps, and inline `PANEL_STYLES` CSS |
+| `www/panel.js` | `HemsPanel` custom element (`hems-panel`): lifecycle, WS calls, event subscription, tab routing, status card, loading/notice state |
 | `www/priorities_tab.js` | `renderPriorities`: priority table, reorder, override submenu, add/remove preset |
-| `www/devices_tab.js` | `renderDevices` → `renderVariableGroups`: group/preset/action editor + inline health warnings (also contains unused legacy functions) |
+| `www/devices_tab.js` | `renderDevices` → `renderVariableGroups`: group/preset/action editor + inline health warnings |
 | `www/settings_tab.js` | `renderSettings`: form for global settings, location, sensor pickers, units, battery, and strategy-conditional algorithm fields |
 | `www/simulator_tab.js` | `renderDryRun`: full-day simulation replay, SVG chart with playback cursor, replay scrubber, metrics, and device preview table |
 
@@ -21,12 +21,9 @@
 - Subscribes to `hems_status_updated` via `hass.connection.subscribeEvents`. Updates matching entry fields (`enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `available = true`, `last_updated`). Calls `_render()` only when `_activeTab` is `"priorities"` or `"devices"`.
 - Active tab persisted in `window.sessionStorage["hems_active_tab"]`; defaults to `"devices"` if unset. Switching entry resets `_activeTab` to `"priorities"`.
 - Stops day simulation playback when leaving the `"dry-run"` tab, switching entries, or disconnecting.
-- Full Shadow DOM re-render (`root.innerHTML = ...`) on `_render()` — state is kept on `panel` instance properties (`_draft`, `_settingsDraft`, `_expandedGroups`, `_expandedPresets`, `_openOverrideId`, `_overrideDurations`, `_dryRunInputs`, `_daySimulationResult`, etc.).
+- Full Shadow DOM re-render (`root.innerHTML = ...`) on `_render()` — state is kept on `panel` instance properties (`_settingsDraft`, `_expandedGroups`, `_expandedPresets`, `_openOverrideId`, `_overrideDurations`, `_dryRunInputs`, `_daySimulationResult`, etc.).
 - `_statusCard()` (shown on Priorities & Devices tabs): checkbox `#main-automation-switch` toggles `settings.enabled` immediately via `hems/save_settings` (which reloads the entry) + formatted `last_updated` timestamp.
-- Top toolbar:
-  - `#entry-selector` (hidden when `< 2` entries)
-  - `#refresh` → `hems/refresh_status`, then `_load({ preserveDryRun: true })`
-  - `#add` ("Add profile") → visible only on `"devices"` and `"dry-run"` tabs; currently sets legacy `_draft` state (see §7).
+- Top toolbar: contains `#entry-selector` only (hidden when `< 2` entries). There are no **Refresh status** or **Add profile** buttons; live status updates arrive automatically via the `hems_status_updated` event whenever a tracked source sensor changes (or on the coordinator fallback interval).
 - Notices: error banner when `enabled === false`, success banner when `dry_run_mode === true`.
 
 ## 3. Priorities Tab (`priorities_tab.js`)
@@ -81,16 +78,13 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 - **Two-column layout** (collapses to 1 column at `max-width: 960px`):
   - Left column: `#dry-run-devices` table (`Priority`, `Device profile`, `Group`, `Power (kW)`, `Preview`), power looked up from `variable_groups` presets; active rows use `.simulated-enabled-row`.
   - Right column:
-    - Full-day weather selector (`clear`, `cloudy`, `partly_cloudy` — note `slightly_cloudy` exists in backend `WEATHER_PROFILES` but is not in the dropdown) + **Simulate full day** button (`hems/simulate_day`).
+    - Full-day weather selector (`clear`, `slightly_cloudy`, `cloudy`, `partly_cloudy`) + **Simulate full day** button (`hems/simulate_day`).
     - `#day-simulation-results`: sunset cutoff text + inline SVG chart (`viewBox="0 0 900 220"`, solar production polyline in `--primary-color`, debit controller polyline in `--warning-color`, vertical cursor line `[data-role="cursor"]` in `--error-color`).
     - Replay controls: `test_time_hours` cursor scrubber slider (`0..24`, 1-minute step, disabled until simulation results exist) and **Play full-day replay / Pause** button (`DAY_SIMULATION_STEP_MS = 1000 ms` per minute sample).
     - `#dry-run-results`: `<dl class="simulation-values">` with 10 metrics populated from the active day simulation sample.
 
 ## 7. Known Implementation Quirks (Do Not Assume Otherwise)
 
-- **Legacy code in `devices_tab.js`:** `renderDeviceTable`, `renderForm`, and `renderManualControl` remain exported in `devices_tab.js` (and `SUPPORTED_ENTITY_DOMAINS` in `constants.js`) but are no longer called by `renderDevices`.
-- **`Add profile` toolbar button (`panel.js`):** Visible on `devices` and `dry-run` tabs, switches to `devices`, and populates legacy `_draft` state, which `renderVariableGroups` does not render (use `Add device` inside Devices tab instead).
-- **UI defaults & divergences:** See [variable-device-group-ai.md](./variable-device-group-ai.md#6-ui-defaults--known-divergences) for new-device/`Add preset` defaults, unguarded `presets[0]` UI controls, and warning badge behavior (`:` vs. `_` prefix bug in `priorities_tab.js`).
-- **Missing weather option:** Backend `WEATHER_PROFILES` includes `"slightly_cloudy"`, which is not exposed in `simulator_tab.js`'s `<select>`.
+- **UI defaults & divergences:** See [variable-device-group-ai.md](./variable-device-group-ai.md#6-ui-defaults--known-divergences) for new-device/`Add preset` defaults and unguarded `presets[0]` UI controls.
 - **Preserve dry-run signature (`panel.js`):** `_load({ preserveDryRun: true })` compares `{ devices, settings }` without `variable_groups`, though `simulator_tab.js` re-checks on render.
 - **Session state:** `hems_active_tab` is stored in `sessionStorage`; `_expandedGroups` and `_expandedPresets` live only in memory on the element instance.
