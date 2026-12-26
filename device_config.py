@@ -48,7 +48,6 @@ class DeviceProfile(TypedDict):
 
     profile_id: str
     device_group_id: str
-    enabled: NotRequired[bool]
 
 
 class DeviceOverride(TypedDict):
@@ -252,17 +251,10 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
             raise DeviceConfigurationError(f"Profile ID {profile_id} is duplicated.")
         seen_ids.add(profile_id)
 
-        enabled = item.get("enabled", True)
-        if not isinstance(enabled, bool):
-            raise DeviceConfigurationError(
-                f"Device {profile_id} enabled must be a boolean."
-            )
-
         profiles.append(
             {
                 "profile_id": profile_id,
                 "device_group_id": device_group_id,
-                "enabled": enabled,
             }
         )
 
