@@ -44,11 +44,10 @@ class VariableDeviceGroup(TypedDict):
 
 
 class DeviceProfile(TypedDict):
-    """A configurable consumer power profile."""
+    """A configurable consumer priority entry referencing a group preset."""
 
     profile_id: str
     device_group_id: str
-    max_power_kw: float
     enabled: NotRequired[bool]
 
 
@@ -61,27 +60,7 @@ class DeviceOverride(TypedDict):
     expires_at: str
 
 
-_DEFAULT_DEVICE_PROFILES: tuple[DeviceProfile, ...] = (
-    {"profile_id": "car1", "device_group_id": "car", "max_power_kw": 1.4},
-    {"profile_id": "car2", "device_group_id": "car", "max_power_kw": 1.62},
-    {"profile_id": "car3", "device_group_id": "car", "max_power_kw": 1.86},
-    {"profile_id": "car4", "device_group_id": "car", "max_power_kw": 2.09},
-    {"profile_id": "car5", "device_group_id": "car", "max_power_kw": 2.3},
-    {"profile_id": "boiler", "device_group_id": "boiler", "max_power_kw": 2.2},
-    {"profile_id": "heatingPump", "device_group_id": "heatingPump", "max_power_kw": 1.5},
-    {"profile_id": "car6", "device_group_id": "car", "max_power_kw": 2.53},
-    {"profile_id": "waterPureficator", "device_group_id": "waterPureficator", "max_power_kw": 1.1},
-    {"profile_id": "heatingFloorMasterBathroom", "device_group_id": "heatingFloorMasterBathroom", "max_power_kw": 0.35},
-    {"profile_id": "heatingFloorGuestBathroom", "device_group_id": "heatingFloorGuestBathroom", "max_power_kw": 0.15},
-    {"profile_id": "car12", "device_group_id": "car", "max_power_kw": 4.2},
-    {"profile_id": "car13", "device_group_id": "car", "max_power_kw": 4.9},
-    {"profile_id": "car14", "device_group_id": "car", "max_power_kw": 5.59},
-    {"profile_id": "car15", "device_group_id": "car", "max_power_kw": 6.27},
-    {"profile_id": "car16", "device_group_id": "car", "max_power_kw": 6.97},
-    {"profile_id": "car17", "device_group_id": "car", "max_power_kw": 7.66},
-    {"profile_id": "car18", "device_group_id": "car", "max_power_kw": 8.34},
-    {"profile_id": "car19", "device_group_id": "car", "max_power_kw": 9.05},
-)
+_DEFAULT_DEVICE_PROFILES: tuple[DeviceProfile, ...] = ()
 
 
 class DeviceConfigurationError(ValueError):
@@ -259,7 +238,6 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
 
         profile_id = item.get("profile_id")
         device_group_id = item.get("device_group_id")
-        max_power_kw = item.get("max_power_kw")
 
         if not isinstance(profile_id, str) or not profile_id.strip():
             raise DeviceConfigurationError(f"Device {index + 1} needs a profile ID.")
@@ -274,23 +252,6 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
             raise DeviceConfigurationError(f"Profile ID {profile_id} is duplicated.")
         seen_ids.add(profile_id)
 
-        if isinstance(max_power_kw, bool) or not isinstance(
-            max_power_kw, (int, float)
-        ):
-            raise DeviceConfigurationError(
-                f"Device {profile_id} maximum power must be a number greater than zero."
-            )
-        try:
-            normalized_power = float(max_power_kw)
-        except OverflowError as err:
-            raise DeviceConfigurationError(
-                f"Device {profile_id} maximum power must be finite."
-            ) from err
-        if not math.isfinite(normalized_power) or normalized_power <= 0:
-            raise DeviceConfigurationError(
-                f"Device {profile_id} maximum power must be a number greater than zero."
-            )
-
         enabled = item.get("enabled", True)
         if not isinstance(enabled, bool):
             raise DeviceConfigurationError(
@@ -301,7 +262,6 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
             {
                 "profile_id": profile_id,
                 "device_group_id": device_group_id,
-                "max_power_kw": normalized_power,
                 "enabled": enabled,
             }
         )
@@ -321,6 +281,30 @@ def get_group_id(group: Mapping[str, Any]) -> str:
 def format_preset_id(device_id: str, preset_name: str) -> str:
     """Format a preset ID as `<deviceId>_<name>`."""
     return f"{device_id}_{preset_name}"
+
+
+def build_preset_power_map(
+    variable_groups: Iterable[Mapping[str, Any]],
+) -> dict[str, float]:
+    """Return a mapping from `<deviceId>_<preset>` to its positive `max_power_kw`."""
+    power_by_id: dict[str, float] = {}
+    for group in variable_groups:
+        group_id = get_group_id(group)
+        if not group_id:
+            continue
+        for preset in group.get("presets", []):
+            if not isinstance(preset, Mapping):
+                continue
+            preset_name = str(preset.get("name") or "").strip()
+            if not preset_name or preset_name == RESERVED_OFF_PRESET_NAME:
+                continue
+            raw_power = preset.get("max_power_kw")
+            if isinstance(raw_power, bool) or not isinstance(raw_power, (int, float)):
+                continue
+            value = float(raw_power)
+            if math.isfinite(value) and value >= 0:
+                power_by_id[format_preset_id(group_id, preset_name)] = value
+    return power_by_id
 
 
 def parse_preset_id(

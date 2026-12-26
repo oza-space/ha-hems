@@ -207,8 +207,8 @@ class TestVariableDeviceGroups(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_missing", "device_group_id": "car", "max_power_kw": 1.0},
-                {"profile_id": "unknown_on", "device_group_id": "unknown", "max_power_kw": 1.0},
+                {"profile_id": "car_missing", "device_group_id": "car"},
+                {"profile_id": "unknown_on", "device_group_id": "unknown"},
             ]
         )
         with self.assertLogs("hems.device_config", level="WARNING"):
@@ -218,8 +218,8 @@ class TestVariableDeviceGroups(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_car1", "device_group_id": "car", "max_power_kw": 1.4},
-                {"profile_id": "car_car2", "device_group_id": "car", "max_power_kw": 11.0},
+                {"profile_id": "car_car1", "device_group_id": "car"},
+                {"profile_id": "car_car2", "device_group_id": "car"},
             ]
         )
         hass = FakeHass(
@@ -280,7 +280,7 @@ class TestVariableDeviceGroups(unittest.TestCase):
     def test_simulated_actuator_tracks_variable_group_entities(self) -> None:
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
-            [{"profile_id": "car_car1", "device_group_id": "car", "max_power_kw": 1.4}]
+            [{"profile_id": "car_car1", "device_group_id": "car"}]
         )
         actuator = SimulatedActuator()
         states = asyncio.run(

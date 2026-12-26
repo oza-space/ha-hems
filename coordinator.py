@@ -108,6 +108,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             self.profiles,
             device_overrides,
             AlgorithmConfig(**self.settings["algorithm"]),
+            variable_groups=self.variable_groups,
         )
 
     def update_overrides(self, options: dict) -> None:
@@ -138,6 +139,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             self.profiles,
             device_overrides,
             AlgorithmConfig(**self.settings["algorithm"]),
+            variable_groups=self.variable_groups,
         )
 
     @callback
