@@ -55,6 +55,12 @@ export function renderSettings(panel) {
     settings.override_duration_hours,
     { min: 0 },
   );
+  addInput(
+    "sensor_unavailable_timeout_seconds",
+    "Sensor unavailable timeout before shedding all devices (seconds)",
+    settings.sensor_unavailable_timeout_seconds ?? 300,
+    { min: 0, step: "1" },
+  );
   const dryRunLabel = document.createElement("label");
   dryRunLabel.className = "check";
   const dryRunCheckbox = document.createElement("input");
@@ -208,6 +214,9 @@ export function renderSettings(panel) {
     ),
     state_of_charge_scale: form.elements.namedItem("state_of_charge_scale").value,
     override_duration_hours: form.elements.namedItem("override_duration_hours").value,
+    sensor_unavailable_timeout_seconds: form.elements.namedItem(
+      "sensor_unavailable_timeout_seconds",
+    ).value,
     dry_run_mode: form.elements.namedItem("dry_run_mode").checked,
     latitude: coordinatesEdited || settings.latitude != null
       ? form.elements.namedItem("latitude").value
@@ -244,6 +253,9 @@ export function renderSettings(panel) {
       ...raw,
       state_of_charge_scale: Number(raw.state_of_charge_scale),
       override_duration_hours: Number(raw.override_duration_hours),
+      sensor_unavailable_timeout_seconds: Number(
+        raw.sensor_unavailable_timeout_seconds,
+      ),
       latitude: raw.latitude === null || raw.latitude === ""
         ? null
         : Number(raw.latitude),

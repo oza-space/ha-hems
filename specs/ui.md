@@ -10,7 +10,7 @@ The panel displays a header, configuration selector (when multiple entries exist
 
 1. **Priorities** — Enable/disable automation, view the ordered preset priority list, reorder entries up/down, add unused presets, remove entries, and apply timed manual on/off overrides.
 2. **Devices** — Manage Variable Device Groups (see [variable-device-group.md](./variable-device-group.md)): add or delete devices, rename device IDs, manage presets and Home Assistant service actions, and view broken/missing entity warnings inline.
-3. **Settings** — Configure live dry-run mode, default override duration, location/panel tilt, sensor entities and power units (with auto-detection), battery parameters, and debit strategy (`Weighted debit` or `PID controller`, showing only the relevant parameters).
+3. **Settings** — Configure live dry-run mode, default override duration, sensor unavailable timeout before shedding all devices, location/panel tilt, sensor entities and power units (with auto-detection), battery parameters, and debit strategy (`Weighted debit` or `PID controller`, showing only the relevant parameters).
 4. **Simulator** — Preview how the allocation engine behaves without affecting real devices via full-day weather replay (`Clear sunny day`, `Slightly cloudy day`, `Cloudy overcast day`, `Cloud cover from mid-morning`) with an SVG chart of solar production vs. debit controller output, cursor scrubbing, and play/pause replay.
 
 ## Live Updates

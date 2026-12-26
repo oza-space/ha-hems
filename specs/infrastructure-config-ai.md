@@ -39,8 +39,14 @@
 - Resolves `(latitude, longitude)` once at `__init__` via `resolve_coordinates(...)`.
 - Chooses actuator at `__init__`: `SimulatedActuator()` if `dry_run_mode` else `HomeAssistantActuator(hass)`.
 - Tracks state changes for `list(settings["sensor_entities"].values())` via `async_track_state_change_event`, requesting a debounced refresh on each change.
-- **Sensor reading:**
-  - Missing, `"unknown"`, `"unavailable"`, or non-float states return `0.0`.
+- **Sensor reading & degraded-sensor handling:**
+  - Missing, `"unknown"`, `"unavailable"`, or non-float states return `None` from `getSensorValue` / `getPowerSensorValueKw`.
+  - `_read_required_sensors()` reads all 5 tracked sensors (`import_from_grid_power`, `export_to_grid_power`, `battery_charging_power`, `battery_discharging_power`, `state_of_charge`) and collects any missing/invalid entity IDs.
+  - While any required sensor is unavailable:
+    - Records `_sensors_unavailable_since` on first failure and populates `sensor_warnings`.
+    - **Transient window (`elapsed < sensor_unavailable_timeout_seconds`, default `300` s):** skips engine calculation and actuation, preserving `self.data` and PID state.
+    - **Persistent failure (`elapsed >= sensor_unavailable_timeout_seconds`):** sheds all managed devices once (`actuator.apply(profiles, [], previous_enabled_profile_ids, ...)`), clears `enabled_profile_ids` / `enabled_device_power_kw`, and appends a UI warning while continuing to probe on each refresh interval / sensor change until recovery.
+  - Once all required sensors return valid values again, `_sensors_unavailable_since`, `_sensors_shed_triggered`, and `sensor_warnings` reset and normal calculation resumes.
   - `getPowerSensorValueKw(entity_id, configured_unit)`:
     - Explicit `"W"` → `* 0.001`, `"kW"` → `* 1.0`.
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
@@ -59,6 +65,7 @@
     "enabled_device_power_kw": 0.0,
     "dry_run_mode": false,
     "device_states": {},
+    "sensor_warnings": [],
     "last_updated": "ISO-8601"
   }
   ```
@@ -89,6 +96,7 @@ settings:
     battery_discharging_power: auto
   state_of_charge_scale: 1.0
   override_duration_hours: 0.5
+  sensor_unavailable_timeout_seconds: 300.0
   dry_run_mode: false
   latitude: 50.0                   # null or float (-90..90)
   longitude: 0.0                   # null or float (-180..180)
@@ -161,7 +169,7 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
   - `set_device_override` prunes expired overrides and replaces any existing override for the same group.
   - `update_overrides_for_group_changes` renames or prunes overrides atomically when groups or presets change.
 - **Settings (`validate_settings`, `resolve_coordinates`):**
-  - Enforces all `AlgorithmConfig` constraints, finite positive `state_of_charge_scale` and `override_duration_hours`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
+  - Enforces all `AlgorithmConfig` constraints, finite positive `state_of_charge_scale` and `override_duration_hours`, finite non-negative `sensor_unavailable_timeout_seconds`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
   - `resolve_coordinates` priority: explicit `(lat, lon)` in settings → HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
 
 ## 5. Actuation Layer (`actuator.py`)
@@ -176,7 +184,7 @@ Transition resolution, `HomeAssistantActuator` idempotency/error handling, and `
 
 | Command Type | Key Request Fields | Behavior & Response |
 | --- | --- | --- |
-| `hems/get_config` | — | Returns `{"entries": [...]}` with `entry_id`, `title`, `devices`, `variable_groups`, `entity_warnings`, `devices_yaml_path`, `settings`, `effective_coordinates`, `device_overrides`, `enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `available`, `last_updated`. |
+| `hems/get_config` | — | Returns `{"entries": [...]}` with `entry_id`, `title`, `devices`, `variable_groups`, `entity_warnings`, `sensor_warnings`, `devices_yaml_path`, `settings`, `effective_coordinates`, `device_overrides`, `enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `available`, `last_updated`. |
 | `hems/refresh_status` | `entry_id` | Schedules `coordinator.async_request_refresh()`. Returns `{}`. |
 | `hems/save_devices` | `entry_id`, `devices` | Strict validates profiles & group refs (warns on unknown, rejects `off`), writes YAML, calls `coordinator.update_profiles(profiles)`, schedules refresh. Returns `{}`. |
 | `hems/save_variable_groups` | `entry_id`, `variable_groups` | Strict validates groups, handles group renames/deletions and removed presets (see [variable-device-group-ai.md](./variable-device-group-ai.md#3-rename--delete-semantics-panelpy)), writes YAML, calls `coordinator.update_profiles(profiles, groups)`, schedules refresh. Returns `{"entity_warnings": ..., "devices": ...}`. |

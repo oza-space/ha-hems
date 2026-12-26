@@ -18,13 +18,13 @@
 
 - Registered as `customElements.define("hems-panel", HemsPanel)`.
 - Loads config via `hems/get_config` on connect/when `hass` is set (guarded by `_started`).
-- Subscribes to `hems_status_updated` via `hass.connection.subscribeEvents`. Updates matching entry fields (`enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `available = true`, `last_updated`). Calls `_render()` only when `_activeTab` is `"priorities"` or `"devices"`.
+- Subscribes to `hems_status_updated` via `hass.connection.subscribeEvents`. Updates matching entry fields (`enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `sensor_warnings`, `available = true`, `last_updated`). Calls `_render()` only when `_activeTab` is `"priorities"` or `"devices"`.
 - Active tab persisted in `window.sessionStorage["hems_active_tab"]`; defaults to `"devices"` if unset. Switching entry resets `_activeTab` to `"priorities"`.
 - Stops day simulation playback when leaving the `"dry-run"` tab, switching entries, or disconnecting.
 - Full Shadow DOM re-render (`root.innerHTML = ...`) on `_render()` — state is kept on `panel` instance properties (`_settingsDraft`, `_expandedGroups`, `_expandedPresets`, `_openOverrideId`, `_overrideDurations`, `_dryRunInputs`, `_daySimulationResult`, etc.).
 - `_statusCard()` (shown on Priorities & Devices tabs): checkbox `#main-automation-switch` toggles `settings.enabled` immediately via `hems/save_settings` (which reloads the entry) + formatted `last_updated` timestamp.
 - Top toolbar: contains `#entry-selector` only (hidden when `< 2` entries). There are no **Refresh status** or **Add profile** buttons; live status updates arrive automatically via the `hems_status_updated` event whenever a tracked source sensor changes (or on the coordinator fallback interval).
-- Notices: error banner when `enabled === false`, success banner when `dry_run_mode === true`.
+- Notices: error banner when `enabled === false`, success banner when `dry_run_mode === true`, and error banner when `sensor_warnings.length > 0` (unavailable or invalid required source sensors).
 
 ## 3. Priorities Tab (`priorities_tab.js`)
 
@@ -61,7 +61,7 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 
 - Form preserves in-progress edits across re-renders in `panel._settingsDraft`.
 - Sections / fields:
-  - Top-level: `override_duration_hours` (`min: 0`), `dry_run_mode` checkbox.
+  - Top-level: `override_duration_hours` (`min: 0`), `sensor_unavailable_timeout_seconds` (`min: 0`, `step: 1`), `dry_run_mode` checkbox.
   - **Location and panel tilt:** `latitude` (`-90..90`, optional), `longitude` (`-180..180`, optional), `panel_tilt_degrees` (`0..90`), `minimum_panel_production_percent`, `solar_peak_power_kw` (optional). Pre-fills `effective_coordinates` when blank; only sends non-`null` coordinates if edited or already explicitly set.
   - **Debit control strategy:** `<select>` for `weighted` / `pid`. Dynamically hides and un-requires inputs belonging to the inactive strategy.
     - `weighted`: `debit_mean_weight`.

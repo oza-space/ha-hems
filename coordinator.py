@@ -27,6 +27,7 @@ from .device_config import (
 )
 from .settings import (
     AUTO_POWER_UNIT,
+    DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
     POWER_UNIT_SCALES,
     detect_power_scale,
     get_settings,
@@ -88,6 +89,9 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         self.entry_id = config_entry.entry_id
         self.last_successful_update: datetime | None = None
         self._warned_power_units: set[tuple[str, object]] = set()
+        self.sensor_warnings: list[str] = []
+        self._sensors_unavailable_since: datetime | None = None
+        self._sensors_shed_triggered: bool = False
 
         # Initialise logic here
         options = dict(config_entry.options)
@@ -186,26 +190,28 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             )
         )
 
-    def getSensorValue(self, sensorId, scale):
-        """Get Sensor Value."""
+    def getSensorValue(self, sensorId, scale) -> float | None:
+        """Read a numeric sensor value and apply scale, or return None if unavailable."""
         sensor = self.hass.states.get(sensorId)
         if sensor is None or sensor.state in ("unknown", "unavailable"):
-            return 0.0
+            return None
         try:
             value = float(sensor.state)
         except (TypeError, ValueError):
-            return 0.0
+            return None
         return value * scale
 
-    def getPowerSensorValueKw(self, sensorId: str, configured_unit: str) -> float:
-        """Read a power sensor and convert it to kW."""
+    def getPowerSensorValueKw(
+        self, sensorId: str, configured_unit: str
+    ) -> float | None:
+        """Read a power sensor and convert it to kW, or return None if unavailable."""
         sensor = self.hass.states.get(sensorId)
         if sensor is None or sensor.state in ("unknown", "unavailable"):
-            return 0.0
+            return None
         try:
             value = float(sensor.state)
         except (TypeError, ValueError):
-            return 0.0
+            return None
         if configured_unit == AUTO_POWER_UNIT:
             detected_unit = sensor.attributes.get("unit_of_measurement")
             scale = detect_power_scale(detected_unit)
@@ -223,59 +229,140 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
             scale = POWER_UNIT_SCALES[configured_unit]
         return value * scale
 
+    def _read_required_sensors(
+        self,
+    ) -> tuple[dict[str, float] | None, list[str]]:
+        """Read all required source sensors, returning (values, missing_entity_ids)."""
+        entities = self.settings["sensor_entities"]
+        power_units = self.settings["power_units"]
+        readings: dict[str, float | None] = {
+            "import_from_grid_power": self.getPowerSensorValueKw(
+                entities["import_from_grid_power"],
+                power_units["import_from_grid_power"],
+            ),
+            "export_to_grid_power": self.getPowerSensorValueKw(
+                entities["export_to_grid_power"],
+                power_units["export_to_grid_power"],
+            ),
+            "battery_charging_power": self.getPowerSensorValueKw(
+                entities["battery_charging_power"],
+                power_units["battery_charging_power"],
+            ),
+            "battery_discharging_power": self.getPowerSensorValueKw(
+                entities["battery_discharging_power"],
+                power_units["battery_discharging_power"],
+            ),
+            "state_of_charge": self.getSensorValue(
+                entities["state_of_charge"],
+                self.settings["state_of_charge_scale"],
+            ),
+        }
+        missing = [
+            entities[key] for key, value in readings.items() if value is None
+        ]
+        if missing:
+            return None, missing
+        return {k: v for k, v in readings.items() if v is not None}, []
+
+    def _fire_status_event(self, last_updated: datetime) -> None:
+        """Broadcast current coordinator state on the Home Assistant event bus."""
+        self.hass.bus.async_fire(
+            STATUS_UPDATE_EVENT,
+            {
+                "entry_id": self.entry_id,
+                "enabled": self.enabled,
+                "enabled_profile_ids": self.data.enabled_profile_ids,
+                "enabled_device_power_kw": self.data.enabled_device_power_kw,
+                "dry_run_mode": self.dry_run_mode,
+                "device_states": self.device_states,
+                "sensor_warnings": list(self.sensor_warnings),
+                "last_updated": last_updated.isoformat(),
+            },
+        )
+
     async def _async_update_data(self) -> SensorData:
         """Recalculate device allocation from current sensor readings and apply actions."""
 
+        now = dt_util.now()
         if not self.enabled:
-            last_updated = dt_util.now()
-            self.last_successful_update = last_updated
-            self.hass.bus.async_fire(
-                STATUS_UPDATE_EVENT,
-                {
-                    "entry_id": self.entry_id,
-                    "enabled": self.enabled,
-                    "enabled_profile_ids": self.data.enabled_profile_ids,
-                    "enabled_device_power_kw": self.data.enabled_device_power_kw,
-                    "dry_run_mode": self.dry_run_mode,
-                    "device_states": self.device_states,
-                    "last_updated": last_updated.isoformat(),
-                },
-            )
+            self.last_successful_update = now
+            self._fire_status_event(now)
             return self.data
 
-        entities = self.settings["sensor_entities"]
-        power_units = self.settings["power_units"]
-        pImportingKw = self.getPowerSensorValueKw(
-            entities["import_from_grid_power"],
-            power_units["import_from_grid_power"],
-        )
-        pExportingKw = self.getPowerSensorValueKw(
-            entities["export_to_grid_power"],
-            power_units["export_to_grid_power"],
-        )
-        battery_charging = self.getPowerSensorValueKw(
-            entities["battery_charging_power"],
-            power_units["battery_charging_power"],
-        )
-        battery_discharging = self.getPowerSensorValueKw(
-            entities["battery_discharging_power"],
-            power_units["battery_discharging_power"],
-        )
-        battery_state_percents = self.getSensorValue(
-            entities["state_of_charge"], self.settings["state_of_charge_scale"]
-        )
-        now = dt_util.now()
+        readings, missing_sensors = self._read_required_sensors()
+        if missing_sensors or readings is None:
+            if self._sensors_unavailable_since is None:
+                self._sensors_unavailable_since = now
+            self.sensor_warnings = [
+                f"Required sensor unavailable or invalid: {entity_id}"
+                for entity_id in missing_sensors
+            ]
+            elapsed_seconds = (
+                now - self._sensors_unavailable_since
+            ).total_seconds()
+            timeout_seconds = float(
+                self.settings.get(
+                    "sensor_unavailable_timeout_seconds",
+                    DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
+                )
+            )
+            if elapsed_seconds >= timeout_seconds:
+                if not self._sensors_shed_triggered:
+                    _LOGGER.warning(
+                        "Required sensors unavailable for %.0fs (timeout %.0fs): %s. Shedding all devices and continuing to probe.",
+                        elapsed_seconds,
+                        timeout_seconds,
+                        ", ".join(missing_sensors),
+                    )
+                    previous_enabled_profile_ids = list(
+                        self.data.enabled_profile_ids
+                    )
+                    self.device_states = await self.actuator.apply(
+                        self.profiles,
+                        [],
+                        previous_enabled_profile_ids,
+                        variable_groups=self.variable_groups,
+                    )
+                    self.data = SensorData(
+                        prevSolarDebitKw=self.data.prevSolarDebitKw,
+                        battery_set_for_charging=self.data.battery_set_for_charging,
+                        solar_production_time=self.data.solar_production_time,
+                        enabled_profile_ids=[],
+                        enabled_device_power_kw=0.0,
+                    )
+                    self._sensors_shed_triggered = True
+                self.sensor_warnings.append(
+                    "All managed devices were shed off after the sensor timeout; continuing to probe until recovery."
+                )
+            else:
+                _LOGGER.warning(
+                    "Skipping HEMS calculation; required sensors unavailable (%.0fs / %.0fs): %s",
+                    elapsed_seconds,
+                    timeout_seconds,
+                    ", ".join(missing_sensors),
+                )
+            self._fire_status_event(now)
+            return self.data
+
+        if self._sensors_unavailable_since is not None:
+            _LOGGER.info(
+                "All required sensors recovered; resuming HEMS calculation."
+            )
+            self._sensors_unavailable_since = None
+            self._sensors_shed_triggered = False
+            self.sensor_warnings = []
+
         inputData = SolInputData(
             latitude=self.latitude,
             longitude=self.longitude,
             panel_tilt_degrees=self.settings["panel_tilt_degrees"],
             now=now,
             enabled_profile_ids=tuple(self.data.enabled_profile_ids),
-            pImportingKw=pImportingKw,
-            pExportingKw=pExportingKw,
-            pBattery_charging=battery_charging,
-            pBattery_discharging=battery_discharging,
-            battery_state_percents=battery_state_percents,
+            pImportingKw=readings["import_from_grid_power"],
+            pExportingKw=readings["export_to_grid_power"],
+            pBattery_charging=readings["battery_charging_power"],
+            pBattery_discharging=readings["battery_discharging_power"],
+            battery_state_percents=readings["state_of_charge"],
             prevSolarDebitKw=self.data.prevSolarDebitKw,
         )
 
@@ -289,18 +376,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[SensorData]):
         )
         last_updated = dt_util.now()
         self.last_successful_update = last_updated
-        self.hass.bus.async_fire(
-            STATUS_UPDATE_EVENT,
-            {
-                "entry_id": self.entry_id,
-                "enabled": self.enabled,
-                "enabled_profile_ids": self.data.enabled_profile_ids,
-                "enabled_device_power_kw": self.data.enabled_device_power_kw,
-                "dry_run_mode": self.dry_run_mode,
-                "device_states": self.device_states,
-                "last_updated": last_updated.isoformat(),
-            },
-        )
+        self._fire_status_event(last_updated)
 
         # What is returned here is stored in self.data by the DataUpdateCoordinator
         return self.data

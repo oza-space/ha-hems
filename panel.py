@@ -148,6 +148,7 @@ def websocket_get_config(
                 "enabled": coordinator.enabled,
                 "dry_run_mode": coordinator.dry_run_mode,
                 "device_states": coordinator.device_states,
+                "sensor_warnings": list(coordinator.sensor_warnings),
                 "available": coordinator.last_update_success,
                 "last_updated": (
                     coordinator.last_successful_update.isoformat()

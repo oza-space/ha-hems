@@ -15,6 +15,14 @@ export function renderPriorities(panel, content) {
       ),
     );
   }
+  if (panel._entry.sensor_warnings?.length) {
+    content.append(
+      panel._notice(
+        `⚠️ ${panel._entry.sensor_warnings.join(" | ")}`,
+        "error",
+      ),
+    );
+  }
   content.append(panel._statusCard());
 
   const card = document.createElement("section");

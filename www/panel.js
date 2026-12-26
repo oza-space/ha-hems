@@ -154,6 +154,9 @@ class HemsPanel extends HTMLElement {
           if ("device_states" in event.data) {
             entry.device_states = event.data.device_states;
           }
+          if ("sensor_warnings" in event.data) {
+            entry.sensor_warnings = event.data.sensor_warnings;
+          }
           entry.available = true;
           entry.last_updated = event.data.last_updated;
           if (this._activeTab === "priorities" || this._activeTab === "devices") {
