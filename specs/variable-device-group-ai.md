@@ -103,19 +103,19 @@ Parses `previous_enabled_profile_ids` and `enabled_profile_ids` via `parse_group
 - `active_preset is not None` (turning ON or switching preset): executes **only** `active_preset["actions"]` in order.
 - `active_preset is None` and `prev_preset is not None` (turning OFF): executes `group["presets"][0]["actions"]` in order.
 - Idempotency (checked **only** when `hass.states.get(entity_id)` exists and state is not `"unknown"`/`"unavailable"`):
-  - `turn_on` → skip if `state == "on"`
+  - `turn_on` → skip if `state == "on"` (or `state != "off"` for `climate` domain)
   - `turn_off` → skip if `state == "off"`
   - `set_value` → skip if float-equal (fallback string-equal) to `data["value"]`
   - `select_option` → skip if `state == str(data["option"])`
   - `set_hvac_mode` → skip if `state == str(data["hvac_mode"])`
 - When an entity is missing, `"unknown"`, or `"unavailable"`, the service call is still attempted (no skip/warning).
-- Calls `hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=False)`; exceptions are caught and logged via `_LOGGER.exception`, continuing with remaining actions.
-- Returns `{profile_id: {"enabled": bool, "simulated": False}}` (no group-level keys).
+- Calls `hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=False)`; exceptions are caught and logged via `_LOGGER.exception`, continuing with remaining actions and recording the error message on affected profiles (`enabled_set | prev_set`) in that group.
+- Returns `{profile_id: {"enabled": bool, "simulated": False, "applied": bool, ...}}` (no group-level keys; adds `"error": str` when `applied` is `False`).
 
 ### 5.3 `SimulatedActuator`
 
 - Records intended actions into `self.actions` without calling HA services.
-- Returns `{profile_id: {"enabled": bool, "simulated": True}}` **plus** `{group_id: {"enabled": bool, "preset": name|"off", "simulated": True}}` for transitioned groups.
+- Returns `{profile_id: {"enabled": bool, "simulated": True, "applied": True}}` (no group-level keys, matching `HomeAssistantActuator`).
 
 ## 6. UI Defaults & Known Divergences
 

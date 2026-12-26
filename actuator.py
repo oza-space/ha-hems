@@ -32,7 +32,7 @@ class Actuator(ABC):
     ) -> dict[str, dict[str, Any]]:
         """Apply desired enabled/disabled states for all configured groups.
 
-        Returns a snapshot mapping profile_id / group_id -> applied state dict.
+        Returns a snapshot mapping profile_id -> applied state dict.
         """
 
 
@@ -131,16 +131,10 @@ class SimulatedActuator(Actuator):
             profile["profile_id"]: {
                 "enabled": profile["profile_id"] in enabled_set,
                 "simulated": True,
+                "applied": True,
             }
             for profile in profiles
         }
-        for group, _prev_preset, active_preset in transitions:
-            gid = get_group_id(group)
-            self.states[gid] = {
-                "enabled": active_preset is not None,
-                "preset": active_preset["name"] if active_preset is not None else "off",
-                "simulated": True,
-            }
         return self.states
 
 
@@ -269,42 +263,64 @@ class HomeAssistantActuator(Actuator):
     ) -> dict[str, dict[str, Any]]:
         enabled_set = set(enabled_profile_ids)
         prev_set = set(previous_enabled_profile_ids)
+        group_errors: dict[str, str] = {}
 
         if variable_groups:
             for group, prev_preset, active_preset in _resolve_group_transitions(
                 variable_groups, enabled_set, prev_set
             ):
-                await self._apply_group_transition(group, prev_preset, active_preset)
+                errors = await self._apply_group_transition(
+                    group, prev_preset, active_preset
+                )
+                if errors:
+                    group_errors[get_group_id(group)] = "; ".join(errors)
 
-        return {
-            profile["profile_id"]: {
-                "enabled": profile["profile_id"] in enabled_set,
+        result: dict[str, dict[str, Any]] = {}
+        for profile in profiles:
+            pid = profile["profile_id"]
+            gid = profile.get("device_group_id")
+            if not gid and variable_groups:
+                parsed = parse_group_profile_id(pid, variable_groups)
+                if parsed is not None:
+                    gid = parsed[0]
+            state: dict[str, Any] = {
+                "enabled": pid in enabled_set,
                 "simulated": False,
+                "applied": True,
             }
-            for profile in profiles
-        }
+            if gid and gid in group_errors and (pid in enabled_set or pid in prev_set):
+                state["applied"] = False
+                state["error"] = group_errors[gid]
+            result[pid] = state
+        return result
 
     async def _apply_group_transition(
         self,
         group: VariableDeviceGroup,
         prev_preset: GroupPreset | None,
         active_preset: GroupPreset | None,
-    ) -> None:
+    ) -> list[str]:
         group_id = get_group_id(group)
+        errors: list[str] = []
         if active_preset is not None:
             # Turning ON or switching active presets: execute only active preset actions in order.
             for action_def in active_preset.get("actions", []):
-                await self._execute_device_action(action_def, group_id)
+                err = await self._execute_device_action(action_def, group_id)
+                if err is not None:
+                    errors.append(err)
         elif prev_preset is not None:
             # Turning OFF: execute presets[0] ("off") actions in order.
             presets = group.get("presets", [])
             if presets:
                 for action_def in presets[0].get("actions", []):
-                    await self._execute_device_action(action_def, group_id)
+                    err = await self._execute_device_action(action_def, group_id)
+                    if err is not None:
+                        errors.append(err)
+        return errors
 
     async def _execute_device_action(
         self, action_def: DeviceAction, group_id: str
-    ) -> None:
+    ) -> str | None:
         action_name = str(action_def.get("action") or "").strip()
         target = action_def.get("target") or {}
         entity_id = str(target.get("entity_id") or "").strip()
@@ -314,25 +330,25 @@ class HomeAssistantActuator(Actuator):
                 action_def,
                 group_id,
             )
-            return
+            return None
 
         # Idempotency checks for common HA services when the current state is known.
         if action_matches_state(self._hass, action_def) is True:
-            return
+            return None
 
         domain, service = action_name.split(".", 1)
         data = dict(action_def.get("data") or {})
         service_data: dict[str, Any] = {"entity_id": entity_id, **data}
-        await self._call_service(domain, service, service_data, group_id)
+        return await self._call_service(domain, service, service_data, group_id)
 
     async def _call_service(
         self, domain: str, service: str, data: Mapping[str, Any], profile_id: str
-    ) -> None:
+    ) -> str | None:
         try:
             await self._hass.services.async_call(
                 domain, service, dict(data), blocking=False
             )
-        except Exception:  # noqa: BLE001 - isolate failures per profile
+        except Exception as exc:  # noqa: BLE001 - isolate failures per profile
             _LOGGER.exception(
                 "Failed to call %s.%s for profile %s (%s)",
                 domain,
@@ -340,3 +356,5 @@ class HomeAssistantActuator(Actuator):
                 profile_id,
                 data.get("entity_id"),
             )
+            return str(exc) or f"{domain}.{service} failed for {data.get('entity_id')}"
+        return None

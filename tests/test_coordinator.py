@@ -392,8 +392,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         self.assertTrue(coordinator.device_states["heater_on"]["enabled"])
         self.assertIn("car_1", coordinator.device_states)
         self.assertTrue(coordinator.device_states["car_1"]["enabled"])
-        self.assertIn("car", coordinator.device_states)
-        self.assertTrue(coordinator.device_states["car"]["enabled"])
+        self.assertNotIn("car", coordinator.device_states)
 
     def test_manual_override_missing_profile_raises_without_mutating_overrides(
         self,
