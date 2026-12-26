@@ -65,6 +65,9 @@ async def _async_update_listener(
 ) -> None:
     """Handle config options update."""
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
+    if domain_data.get("skip_next_reload"):
+        domain_data["skip_next_reload"] = False
+        return
     domain_data["reloading"] = True
     try:
         await hass.config_entries.async_reload(config_entry.entry_id)
