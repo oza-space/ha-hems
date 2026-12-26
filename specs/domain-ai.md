@@ -8,7 +8,7 @@
 | File | Responsibility |
 | --- | --- |
 | `engine/__init__.py` | Re-exports public models, engine, prediction classes, and strategy classes/factory |
-| `engine/models.py` | Frozen slotted dataclasses: `AlgorithmConfig`, `DeviceProfile`, `DeviceOverride`, `SolarInput`, `SolarOutput` |
+| `engine/models.py` | Frozen slotted dataclasses: `AlgorithmConfig`, `DeviceProfile`, `DeviceOverride`, `StateInput`, `StateOutput` |
 | `engine/engine.py` | `HemsEngine` stateful allocator (holds `_battery_set_for_charging` and `debit_strategy`) |
 | `engine/strategies.py` | `DebitStrategy` protocol, `calculate_current_debit_kw`, `WeightedDebitStrategy`, `PIDControllerStrategy`, `create_debit_strategy` |
 | `engine/solar.py` | NOAA-based solar position (`elevation`, `azimuth`), equator-facing panel direct-sun factor, binary-search horizon crossing refinement |
@@ -60,7 +60,7 @@ Profiles are ordered highest-to-lowest priority in the sequence passed to `HemsE
 - `profile_id: str | None`
 - `expires_at: datetime` (compared via `override.expires_at > input_data.now`)
 
-### 2.4 `SolarInput`
+### 2.4 `StateInput`
 
 Validates:
 - `latitude` in `[-90, 90]`, finite, not `bool`
@@ -70,7 +70,7 @@ Validates:
 
 Other fields: `export_to_grid_kw`, `import_from_grid_kw`, `battery_charging_kw`, `battery_discharging_kw`, `battery_soc_percent`, `previous_weighted_debit_kw`, `enabled_profile_ids: tuple[str, ...]`.
 
-### 2.5 `SolarOutput`
+### 2.5 `StateOutput`
 
 - `weighted_debit_kw: float`
 - `enabled_profile_ids: tuple[str, ...]`

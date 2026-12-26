@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine.models import SolarInput
+from engine.models import StateInput
 from engine.prediction import ClearSkyPredictedOutput
 
 
@@ -17,8 +17,8 @@ def _make_input(
     latitude: float = 50.0,
     longitude: float = 0.0,
     panel_tilt_degrees: float = 32.0,
-) -> SolarInput:
-    return SolarInput(
+) -> StateInput:
+    return StateInput(
         latitude=latitude,
         longitude=longitude,
         panel_tilt_degrees=panel_tilt_degrees,

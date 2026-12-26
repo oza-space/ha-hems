@@ -5,8 +5,8 @@ from .models import (
     AlgorithmConfig,
     DeviceOverride,
     DeviceProfile,
-    SolarInput,
-    SolarOutput,
+    StateInput,
+    StateOutput,
 )
 from .prediction import ClearSkyPredictedOutput, PredictedOutput
 from .strategies import (
@@ -25,8 +25,8 @@ __all__ = [
     "PIDControllerStrategy",
     "PredictedOutput",
     "HemsEngine",
-    "SolarInput",
-    "SolarOutput",
+    "StateInput",
+    "StateOutput",
     "WeightedDebitStrategy",
     "create_debit_strategy",
 ]

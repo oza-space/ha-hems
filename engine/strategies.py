@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from .models import AlgorithmConfig, SolarInput
+from .models import AlgorithmConfig, StateInput
 
 
 class DebitStrategy(Protocol):
@@ -13,7 +13,7 @@ class DebitStrategy(Protocol):
 
     def calculate(
         self,
-        input_data: SolarInput,
+        input_data: StateInput,
         config: AlgorithmConfig,
         battery_set_for_charging: bool,
     ) -> float:
@@ -37,7 +37,7 @@ class DebitStrategy(Protocol):
 
 
 def calculate_current_debit_kw(
-    input_data: SolarInput,
+    input_data: StateInput,
     config: AlgorithmConfig,
     battery_set_for_charging: bool,
 ) -> float:
@@ -60,7 +60,7 @@ def calculate_current_debit_kw(
     )
 
 
-def _not_below_export(debit_kw: float, input_data: SolarInput) -> float:
+def _not_below_export(debit_kw: float, input_data: StateInput) -> float:
     if input_data.export_to_grid_kw > 0:
         return max(debit_kw, input_data.export_to_grid_kw)
     return debit_kw
@@ -73,7 +73,7 @@ class WeightedDebitStrategy:
 
     def calculate(
         self,
-        input_data: SolarInput,
+        input_data: StateInput,
         config: AlgorithmConfig,
         battery_set_for_charging: bool,
     ) -> float:
@@ -126,7 +126,7 @@ class PIDControllerStrategy:
 
     def calculate(
         self,
-        input_data: SolarInput,
+        input_data: StateInput,
         config: AlgorithmConfig,
         battery_set_for_charging: bool,
     ) -> float:

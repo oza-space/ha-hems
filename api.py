@@ -10,7 +10,7 @@ from .engine import (
     DeviceOverride as DomainDeviceOverride,
     DeviceProfile as DomainDeviceProfile,
     HemsEngine,
-    SolarInput,
+    StateInput,
 )
 
 from .device_config import (
@@ -97,7 +97,7 @@ class API:
     def calculateSensors(self, input_data: SolInputData) -> SensorData:
         """Calculate sensor values through the standalone domain library."""
         result = self._engine.calculate(
-            SolarInput(
+            StateInput(
                 latitude=input_data.latitude,
                 longitude=input_data.longitude,
                 panel_tilt_degrees=input_data.panel_tilt_degrees,
