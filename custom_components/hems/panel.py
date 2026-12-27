@@ -59,11 +59,23 @@ WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
 async def async_register_panel(hass: HomeAssistant) -> None:
     """Register static resources, authenticated commands, and the sidebar panel."""
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
+    www_dir = Path(__file__).parent / "www"
+    panel_asset_hash = domain_data.get("panel_asset_hash")
+    if not panel_asset_hash and (
+        not domain_data.get("static_registered")
+        or not domain_data.get("panel_registered")
+    ):
+        hasher = sha256()
+        for js_file in sorted(www_dir.glob("*.js")):
+            hasher.update(await hass.async_add_executor_job(js_file.read_bytes))
+        panel_asset_hash = hasher.hexdigest()[:12]
+        domain_data["panel_asset_hash"] = panel_asset_hash
+
+    versioned_static_url = f"{PANEL_STATIC_URL}/{panel_asset_hash}"
 
     if not domain_data.get("static_registered"):
-        panel_path = Path(__file__).parent / "www"
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(PANEL_STATIC_URL, str(panel_path), cache_headers=False)]
+            [StaticPathConfig(versioned_static_url, str(www_dir), cache_headers=False)]
         )
         domain_data["static_registered"] = True
 
@@ -78,18 +90,13 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         domain_data["commands_registered"] = True
 
     if not domain_data.get("panel_registered"):
-        www_dir = Path(__file__).parent / "www"
-        hasher = sha256()
-        for js_file in sorted(www_dir.glob("*.js")):
-            hasher.update(await hass.async_add_executor_job(js_file.read_bytes))
-        panel_asset_hash = hasher.hexdigest()[:12]
         await panel_custom.async_register_panel(
             hass,
             frontend_url_path=PANEL_URL_PATH,
             webcomponent_name=PANEL_WEB_COMPONENT,
             sidebar_title="Home Energy Management System",
             sidebar_icon="mdi:solar-power",
-            module_url=f"{PANEL_STATIC_URL}/panel.js?v={panel_asset_hash}",
+            module_url=f"{versioned_static_url}/panel.js",
             config_panel_domain=DOMAIN,
             require_admin=True,
         )
