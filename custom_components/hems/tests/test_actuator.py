@@ -28,7 +28,6 @@ from hems.device_config import (
     validate_device_profiles_against_groups,
     validate_variable_groups,
 )
-from hems.settings import validate_settings, default_settings
 
 
 @dataclass
