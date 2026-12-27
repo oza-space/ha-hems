@@ -227,8 +227,8 @@ class TestVariableDeviceGroups(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_missing", "device_group_id": "car"},
-                {"profile_id": "unknown_on", "device_group_id": "unknown"},
+                {"profile_id": "car_missing", "device_group_id": "car", "preset_name": "missing"},
+                {"profile_id": "unknown_on", "device_group_id": "unknown", "preset_name": "on"},
             ]
         )
         with self.assertLogs("hems.device_config", level="WARNING"):
@@ -238,8 +238,8 @@ class TestVariableDeviceGroups(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_car1", "device_group_id": "car"},
-                {"profile_id": "car_car2", "device_group_id": "car"},
+                {"profile_id": "car_car1", "device_group_id": "car", "preset_name": "car1"},
+                {"profile_id": "car_car2", "device_group_id": "car", "preset_name": "car2"},
             ]
         )
         hass = FakeHass(
@@ -301,8 +301,8 @@ class TestVariableDeviceGroups(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_car1", "device_group_id": "car"},
-                {"profile_id": "car_car2", "device_group_id": "car"},
+                {"profile_id": "car_car1", "device_group_id": "car", "preset_name": "car1"},
+                {"profile_id": "car_car2", "device_group_id": "car", "preset_name": "car2"},
             ]
         )
         hass = FakeHass(
@@ -331,8 +331,8 @@ class TestStartupReconciliation(unittest.TestCase):
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
             [
-                {"profile_id": "car_car1", "device_group_id": "car"},
-                {"profile_id": "car_car2", "device_group_id": "car"},
+                {"profile_id": "car_car1", "device_group_id": "car", "preset_name": "car1"},
+                {"profile_id": "car_car2", "device_group_id": "car", "preset_name": "car2"},
             ]
         )
         hass = FakeHass(
@@ -350,7 +350,7 @@ class TestStartupReconciliation(unittest.TestCase):
     def test_reconcile_ignores_off_or_unavailable_entities(self) -> None:
         groups = validate_variable_groups([_ev_charger_group()])
         profiles = validate_device_profiles(
-            [{"profile_id": "car_car1", "device_group_id": "car"}]
+            [{"profile_id": "car_car1", "device_group_id": "car", "preset_name": "car1"}]
         )
         hass = FakeHass(
             {
@@ -425,10 +425,10 @@ class TestStartupReconciliation(unittest.TestCase):
         )
         profiles = validate_device_profiles(
             [
-                {"profile_id": "pump_low", "device_group_id": "pump"},
-                {"profile_id": "pump_high", "device_group_id": "pump"},
-                {"profile_id": "dup_a", "device_group_id": "dup"},
-                {"profile_id": "dup_b", "device_group_id": "dup"},
+                {"profile_id": "pump_low", "device_group_id": "pump", "preset_name": "low"},
+                {"profile_id": "pump_high", "device_group_id": "pump", "preset_name": "high"},
+                {"profile_id": "dup_a", "device_group_id": "dup", "preset_name": "a"},
+                {"profile_id": "dup_b", "device_group_id": "dup", "preset_name": "b"},
             ]
         )
         hass = FakeHass(
@@ -472,7 +472,7 @@ class TestStartupReconciliation(unittest.TestCase):
             ]
         )
         profiles = validate_device_profiles(
-            [{"profile_id": "floor_on", "device_group_id": "floor"}]
+            [{"profile_id": "floor_on", "device_group_id": "floor", "preset_name": "on"}]
         )
         hass = FakeHass({"climate.bath": "heat"})
         self.assertEqual(reconcile_group_states(hass, profiles, groups)[0], ["floor_on"])

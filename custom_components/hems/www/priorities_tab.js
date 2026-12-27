@@ -816,7 +816,7 @@ export function renderPriorities(panel, content) {
       const presetId = `${groupId}_${preset.name}`;
       if (!availablePresets.includes(presetId)) {
         availablePresets.push(presetId);
-        presetMeta.set(presetId, { group_id: groupId });
+        presetMeta.set(presetId, { group_id: groupId, preset_name: String(preset.name) });
       }
     }
   }
@@ -1000,6 +1000,7 @@ export function renderPriorities(panel, content) {
         {
           profile_id: presetId,
           device_group_id: meta.group_id || presetId,
+          preset_name: meta.preset_name || "",
         },
       ];
       panel._saveDevices(nextDevices, `${presetId} added to priorities.`);

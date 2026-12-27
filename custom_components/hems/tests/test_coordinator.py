@@ -194,7 +194,7 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
         settings["sensor_unavailable_timeout_seconds"] = timeout_seconds
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
-        profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
+        profiles = [{"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"}]
         groups = [
             {
                 "deviceId": "car",
@@ -332,9 +332,9 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
         profiles = [
-            {"profile_id": "heater_on", "device_group_id": "heater"},
-            {"profile_id": "car_1", "device_group_id": "car"},
-            {"profile_id": "car_2", "device_group_id": "car"},
+            {"profile_id": "heater_on", "device_group_id": "heater", "preset_name": "on"},
+            {"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"},
+            {"profile_id": "car_2", "device_group_id": "car", "preset_name": "2"},
         ]
         groups = [
             {
@@ -527,7 +527,7 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
         states["switch.car"] = FakeState("on")
         hass = FakeHass(states)
         entry = FakeConfigEntry()
-        profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
+        profiles = [{"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"}]
         groups = [
             {
                 "deviceId": "car",
@@ -641,7 +641,7 @@ class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
         states["sensor.pv_power"] = FakeState("unavailable")
         hass = FakeHass(states)
         entry = FakeConfigEntry()
-        profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
+        profiles = [{"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"}]
         groups = [
             {
                 "deviceId": "car",
