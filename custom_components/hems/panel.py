@@ -26,7 +26,6 @@ from .device_config import (
     filter_valid_device_overrides,
     format_preset_id,
     get_group_id,
-    set_device_override,
     update_overrides_for_group_changes,
     validate_device_profiles,
     validate_device_profiles_against_groups,
@@ -522,23 +521,11 @@ async def websocket_set_device_override(
         return
 
     try:
-        updated_overrides = set_device_override(
-            coordinator.device_overrides,
-            list(coordinator.profiles),
-            profile_id,
-            enabled,
-            hours,
+        saved_overrides = await coordinator.async_apply_manual_override(
+            profile_id, enabled, hours
         )
     except DeviceConfigurationError as err:
         connection.send_error(msg["id"], "invalid_override", str(err))
-        return
-
-    try:
-        await coordinator.async_apply_manual_override(
-            profile_id, enabled, updated_overrides
-        )
-    except DeviceConfigurationError as err:
-        connection.send_error(msg["id"], "profile_not_found", str(err))
         return
 
     await async_save_device_config(
@@ -546,7 +533,7 @@ async def websocket_set_device_override(
         list(coordinator.profiles),
         list(coordinator.variable_groups),
         coordinator.settings,
-        device_overrides=list(coordinator.device_overrides),
+        device_overrides=saved_overrides,
     )
 
     hass.async_create_task(coordinator.async_request_refresh())

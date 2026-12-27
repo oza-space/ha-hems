@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -324,10 +325,19 @@ def _normalize_group_lenient(item: dict[str, Any], index: int) -> dict[str, Any]
                 "actions": actions,
             }
             if preset_name != RESERVED_OFF_PRESET_NAME and "max_power_kw" in preset_item:
-                try:
-                    preset_entry["max_power_kw"] = float(preset_item["max_power_kw"])
-                except (TypeError, ValueError):
+                raw_power = preset_item["max_power_kw"]
+                if isinstance(raw_power, bool):
                     preset_entry["max_power_kw"] = 0.0
+                else:
+                    try:
+                        parsed_power = float(raw_power)
+                        preset_entry["max_power_kw"] = (
+                            parsed_power
+                            if math.isfinite(parsed_power) and parsed_power >= 0
+                            else 0.0
+                        )
+                    except (TypeError, ValueError):
+                        preset_entry["max_power_kw"] = 0.0
             presets.append(preset_entry)
 
     return {
