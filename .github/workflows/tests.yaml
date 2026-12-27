@@ -1,0 +1,22 @@
+name: Run tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run integration tests
+        run: python -m unittest discover -s custom_components/hems/tests -v
+      - name: Run engine tests
+        run: python -m unittest discover -s custom_components/hems/engine/tests -v
