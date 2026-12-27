@@ -16,7 +16,7 @@ All main configuration lives in a single YAML file in the Home Assistant config 
 
 It contains:
 - **Version** — Schema version (`1`).
-- **Settings** — Automation enabled flag, dry-run mode, sensor entity mappings and power units, SOC scale, default override duration, sensor unavailable timeout before shedding all devices, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
+- **Settings** — Automation enabled flag, dry-run mode, sensor entity mappings and power units, sensor unavailable timeout before shedding all devices, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
 - **Devices** — Reusable **Variable Device Groups** and ordered **Priorities** (see [variable-device-group.md](./variable-device-group.md)).
 - **Device Overrides** — Active time-limited manual overrides (`device_overrides`), kept consistent when groups or presets are renamed or deleted.
 

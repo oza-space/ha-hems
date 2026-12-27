@@ -62,14 +62,14 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 
 - Form preserves in-progress edits across re-renders in `panel._settingsDraft`.
 - Sections / fields:
-  - Top-level: `override_duration_hours` (`min: 0`), `sensor_unavailable_timeout_seconds` (`min: 0`, `step: 1`), `dry_run_mode` checkbox.
-  - **Location and panel tilt:** `latitude` (`-90..90`, optional), `longitude` (`-180..180`, optional), `panel_tilt_degrees` (`0..90`), `minimum_panel_production_percent`, `solar_peak_power_kw` (optional). Pre-fills `effective_coordinates` when blank; only sends non-`null` coordinates if edited or already explicitly set.
-  - **Debit control strategy:** `<select>` for `weighted` / `pid`. Dynamically hides and un-requires inputs belonging to the inactive strategy.
+  - Top-level: `dry_run_mode` checkbox (`sensor_unavailable_timeout_seconds` is edited in `advanced_settings_tab.js`).
+  - **Location and panel tilt:** `latitude` (`-90..90`, optional), `longitude` (`-180..180`, optional), `panel_tilt_degrees` (`0..90`), `solar_peak_power_kw` (optional). Pre-fills `effective_coordinates` when blank; only sends non-`null` coordinates if edited or already explicitly set.
+  - **Debit control strategy** (moved to `advanced_settings_tab.js`): `<select>` for `weighted` / `pid`. Dynamically hides and un-requires inputs belonging to the inactive strategy.
     - `weighted`: `debit_mean_weight`.
     - `pid`: `pid_kp`, `pid_ki`, `pid_kd`, `pid_prediction_horizon_minutes`, `pid_integral_limit_kw`, `pid_max_decrease_kw_per_minute`, `pid_max_increase_kw_per_minute`, `pid_deficit_persistence_minutes`.
-  - **Sensor entities** (each in its own fieldset with `ha-entity-picker` restricted to `domain: "sensor"`): `import_from_grid_power`, `export_to_grid_power`, `battery_charging_power`, `battery_discharging_power` (each with unit `<select>`: `auto`, `W`, `kW`; `auto` label updates live via `_detectPowerUnit`), and `state_of_charge` (with `state_of_charge_scale`).
-  - **Battery:** `battery_charging_limit_kw`, `battery_state_threshold_percent`, `battery_charging_upper_percent`, `battery_charging_lower_percent`, `battery_capacity_kwh` (optional), `battery_charge_safety_coefficient`.
-  - Remaining algorithm fields at top grid: `power_fit_tolerance_kw`, `debit_precision_digits` (`0..12`, step `1`).
+  - **Sensor entities** (each non-battery sensor in its own fieldset with `ha-entity-picker` restricted to `domain: "sensor"`): `import_from_grid_power`, `export_to_grid_power`, `solar_production_power` (each with unit `<select>`: `auto`, `W`, `kW`; `auto` label updates live via `_detectPowerUnit`).
+  - **Battery:** `battery_charging_power` (with unit `<select>`), `battery_discharging_power` (with unit `<select>`), `state_of_charge` (scale auto-detected), `battery_charging_upper_percent`, `battery_charging_lower_percent`, `battery_capacity_kwh` (optional).
+  - Moved to `advanced_settings_tab.js`: `cutOffTimeBeforeSunset`, `power_fit_tolerance_kw`.
 - Submit converts numeric fields (`null` for blank optional fields) and calls `hems/save_settings`.
 
 ## 6. Simulator Tab (`simulator_tab.js`)

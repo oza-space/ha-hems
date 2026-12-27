@@ -20,6 +20,7 @@ from hems.settings import (
     SettingsConfigurationError,
     default_settings,
     detect_power_scale,
+    detect_soc_scale,
     get_settings,
     options_with_settings,
     resolve_coordinates,
@@ -40,6 +41,24 @@ class TestDetectPowerScale(unittest.TestCase):
         self.assertIsNone(detect_power_scale("VA"))
         self.assertIsNone(detect_power_scale(None))
         self.assertIsNone(detect_power_scale(100))
+
+
+class TestDetectSocScale(unittest.TestCase):
+    def test_percent_unit_always_uses_scale_one(self) -> None:
+        self.assertEqual(detect_soc_scale("%", 0.5), 1.0)
+        self.assertEqual(detect_soc_scale(" % ", 1.0), 1.0)
+        self.assertEqual(detect_soc_scale("%", 80.0), 1.0)
+        self.assertEqual(detect_soc_scale("%"), 1.0)
+
+    def test_unitless_fraction_uses_scale_hundred(self) -> None:
+        self.assertEqual(detect_soc_scale(None, 0.8), 100.0)
+        self.assertEqual(detect_soc_scale("", 1.0), 100.0)
+        self.assertEqual(detect_soc_scale(None, 0.01), 100.0)
+
+    def test_unitless_percent_or_zero_uses_scale_one(self) -> None:
+        self.assertEqual(detect_soc_scale(None, 0.0), 1.0)
+        self.assertEqual(detect_soc_scale(None, 80.0), 1.0)
+        self.assertIsNone(detect_soc_scale(None))
 
 
 class TestSettingsValidation(unittest.TestCase):
@@ -92,12 +111,11 @@ class TestSettingsValidation(unittest.TestCase):
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 
-    def test_validate_settings_rejects_non_positive_scales_and_duration(self) -> None:
-        for key in ("state_of_charge_scale", "override_duration_hours"):
-            settings = default_settings()
-            settings[key] = 0
-            with self.assertRaises(SettingsConfigurationError):
-                validate_settings(settings)
+    def test_validate_settings_ignores_legacy_state_of_charge_scale(self) -> None:
+        settings = default_settings()
+        settings["state_of_charge_scale"] = 100.0
+        validated = validate_settings(settings)
+        self.assertNotIn("state_of_charge_scale", validated)
 
     def test_validate_settings_sensor_unavailable_timeout(self) -> None:
         settings = default_settings()
@@ -145,11 +163,6 @@ class TestSettingsValidation(unittest.TestCase):
     def test_validate_settings_algorithm_validation(self) -> None:
         settings = default_settings()
         settings["algorithm"]["debit_strategy"] = "unknown"
-        with self.assertRaises(SettingsConfigurationError):
-            validate_settings(settings)
-
-        settings = default_settings()
-        settings["algorithm"]["debit_precision_digits"] = 2.5
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 

@@ -8,13 +8,14 @@ import math
 
 from .models import (
     AlgorithmConfig,
+    BATTERY_CHARGE_SAFETY_COEFFICIENT,
     DeviceOverride,
     DeviceProfile,
     StateInput,
     StateOutput,
 )
 from .prediction import ClearSkyPredictedOutput, PredictedOutput
-from .solar import panel_direct_sun_factor
+from .solar import is_before_sunset_cutoff
 from .strategies import DebitStrategy, create_debit_strategy
 
 
@@ -119,7 +120,6 @@ class HemsEngine:
         solar_production_time = self._is_solar_production_time(
             input_data.latitude,
             input_data.longitude,
-            input_data.panel_tilt_degrees,
             input_data.now,
         )
         predicted_output_kwh = self._predict_output(input_data)
@@ -163,7 +163,7 @@ class HemsEngine:
 
         battery_state_low = (
             input_data.battery_soc_percent
-            <= self.config.battery_state_threshold_percent
+            <= self.config.battery_charging_lower_percent
         )
         if battery_state_low or weighted_debit_kw < 0:
             if holds_on_transient_deficit and not battery_state_low:
@@ -337,7 +337,7 @@ class HemsEngine:
             capacity_kwh
             * max(0.0, 100 - input_data.battery_soc_percent)
             / 100
-            * self.config.battery_charge_safety_coefficient
+            * BATTERY_CHARGE_SAFETY_COEFFICIENT
         )
         return predicted_output_kwh < required_kwh
 
@@ -379,13 +379,11 @@ class HemsEngine:
         self,
         latitude: float,
         longitude: float,
-        panel_tilt_degrees: float,
         now: datetime,
     ) -> bool:
-        direct_sun_percent = panel_direct_sun_factor(
-            latitude, longitude, panel_tilt_degrees, now
-        ) * 100
-        return direct_sun_percent >= self.config.minimum_panel_production_percent
+        return is_before_sunset_cutoff(
+            latitude, longitude, now, self.config.cutOffTimeBeforeSunset
+        )
 
     def _get_lower_power_mode(
         self,

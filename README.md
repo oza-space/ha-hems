@@ -28,9 +28,9 @@ Open **Settings** in the **Home Energy Management System** panel and configure:
 
 - Import, export, battery charge/discharge power, and battery state-of-charge sensors.
 - The optional solar production sensor and the unit for each power sensor.
-- The battery state-of-charge scale, charging limits, and usable battery capacity.
+- The battery charging thresholds and usable battery capacity.
 - Latitude and longitude overrides, or leave them blank to use Home Assistant's location.
-- Panel tilt from horizontal and the minimum direct-sun factor.
+- Panel tilt from horizontal and hours before sunset cutoff.
 - Solar array peak output in kW if forecast-based battery charging should be used.
 - The debit strategy and allocation thresholds.
 

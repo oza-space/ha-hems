@@ -70,11 +70,10 @@ class TestDebitControllerNesting(unittest.TestCase):
             "enabled": True,
             "algorithm": {
                 "debit_strategy": "pid",
-                "debit_precision_digits": 3,
                 "debit_mean_weight": 0.8,
                 "pid_kp": 0.5,
                 "pid_ki": 0.1,
-                "minimum_panel_production_percent": 10.0,
+                "cutOffTimeBeforeSunset": 2.0,
             },
         }
         nested = _nest_debit_controllers(settings)

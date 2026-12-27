@@ -1,19 +1,16 @@
 export const DOMAIN = "hems";
 export const STATUS_EVENT = `${DOMAIN}_status_updated`;
 export const DAY_SIMULATION_STEP_MS = 1_000;
+export const DEFAULT_OVERRIDE_DURATION_HOURS = 0.5;
 
 export const ALGORITHM_FIELDS = [
-  ["battery_charging_limit_kw", "Battery charging limit (kW)", 0],
-  ["battery_state_threshold_percent", "Battery state threshold (%)", 0, 100],
   ["debit_mean_weight", "Debit smoothing weight", 0, 1],
   ["battery_charging_upper_percent", "Charging upper threshold (%)", 0, 100],
   ["battery_charging_lower_percent", "Charging lower threshold (%)", 0, 100],
-  ["minimum_panel_production_percent", "Minimum panel direct-sun factor (%)", 0, 100],
+  ["cutOffTimeBeforeSunset", "Cut-off time before sunset (hours)", 0, 24],
   ["solar_peak_power_kw", "Solar array peak output (kW)", 0.000001, undefined, "any", false],
   ["battery_capacity_kwh", "Usable battery capacity (kWh)", 0.000001, undefined, "any", false],
-  ["battery_charge_safety_coefficient", "Battery charge safety coefficient", 1],
   ["power_fit_tolerance_kw", "Power fit tolerance (kW)", 0],
-  ["debit_precision_digits", "Debit precision (decimal places)", 0, 12, 1],
   ["pid_kp", "PID proportional gain", 0],
   ["pid_ki", "PID integral gain", 0],
   ["pid_kd", "PID derivative gain", 0],
@@ -30,18 +27,85 @@ export const DEBIT_STRATEGIES = [
 ];
 
 export const BATTERY_FIELDS = new Set([
-  "battery_charging_limit_kw",
-  "battery_state_threshold_percent",
   "battery_charging_upper_percent",
   "battery_charging_lower_percent",
   "battery_capacity_kwh",
-  "battery_charge_safety_coefficient",
+]);
+
+export const BATTERY_ENTITY_KEYS = new Set([
+  "battery_charging_power",
+  "battery_discharging_power",
+  "state_of_charge",
 ]);
 
 export const LOCATION_FIELDS = new Set([
-  "minimum_panel_production_percent",
   "solar_peak_power_kw",
 ]);
+
+export const ADVANCED_SETTINGS_FIELDS = new Set([
+  "cutOffTimeBeforeSunset",
+  "power_fit_tolerance_kw",
+]);
+
+export const SETTINGS_DESCRIPTIONS = {
+  latitude:
+    "Site latitude in degrees (-90 to 90). Leave blank to use your Home Assistant location.",
+  longitude:
+    "Site longitude in degrees (-180 to 180). Leave blank to use your Home Assistant location.",
+  panel_tilt_degrees:
+    "Solar panel tilt angle from horizontal (0° flat, 90° vertical) used to estimate sun exposure.",
+  solar_peak_power_kw:
+    "Optional rated peak output of your solar array (kW). Enables daily output prediction.",
+  battery_charging_upper_percent:
+    "Battery state of charge (%) above which battery charging is paused to free power for devices.",
+  battery_charging_lower_percent:
+    "Battery state of charge (%) below which battery charging is prioritized over devices.",
+  battery_capacity_kwh:
+    "Optional usable battery capacity (kWh). Used with solar peak output to reserve charge.",
+  import_from_grid_power:
+    "Sensor reporting current power drawn from the grid.",
+  export_to_grid_power:
+    "Sensor reporting current surplus power exported to the grid.",
+  battery_charging_power:
+    "Sensor reporting current power flowing into the battery.",
+  battery_discharging_power:
+    "Sensor reporting current power drawn from the battery.",
+  state_of_charge:
+    "Sensor reporting the battery state of charge (%).",
+  solar_production_power:
+    "Optional sensor reporting current solar array output.",
+  power_unit:
+    "Unit of the selected power sensor, or Auto to detect it from the sensor attributes.",
+};
+
+export const ADVANCED_SETTINGS_DESCRIPTIONS = {
+  debit_strategy:
+    "Algorithm used to smooth available surplus power before switching devices.",
+  debit_mean_weight:
+    "Exponential smoothing factor (0 to 1) for weighted debit. Higher values react faster.",
+  pid_kp:
+    "Proportional gain reacting to the difference between predicted and current debit.",
+  pid_ki:
+    "Integral gain correcting sustained surplus or deficit error over time.",
+  pid_kd:
+    "Derivative gain dampening rapid changes in debit error.",
+  pid_prediction_horizon_minutes:
+    "How many minutes ahead the measured debit trend is projected for the PID controller.",
+  pid_integral_limit_kw:
+    "Maximum absolute value (kW) of the PID integral term to prevent windup.",
+  pid_max_decrease_kw_per_minute:
+    "Maximum rate (kW/min) at which the PID controller may lower usable debit.",
+  pid_max_increase_kw_per_minute:
+    "Maximum rate (kW/min) at which the PID controller may raise usable debit.",
+  pid_deficit_persistence_minutes:
+    "Minutes a deficit must persist before the PID controller sheds an active device group.",
+  cutOffTimeBeforeSunset:
+    "How many hours before local sunset solar production time ends. Once within this window (or after sunset), the battery stays prioritized for charging over managed devices. Set to 0 to treat all daylight hours as solar production time.",
+  power_fit_tolerance_kw:
+    "Small extra margin (kW) allowed above available solar power when fitting devices or switching modes. Prevents unnecessary switching or shedding from rounding or minor sensor jitter. Default is 0.01 kW (10 W); set to 0 for strict matching.",
+  sensor_unavailable_timeout_seconds:
+    "How long (in seconds) required sensors can stay unavailable or unknown before all managed devices are shed for safety. Default is 300 seconds (5 minutes); set to 0 to shed immediately.",
+};
 
 export const DEBIT_STRATEGY_FIELDS = {
   weighted: new Set(["debit_mean_weight"]),
@@ -129,18 +193,20 @@ export const PANEL_STYLES = `
   tr.override-off-row td { color: var(--error-color, #b3261e); }
   .table-wrap { overflow-x: auto; }
   select, input[type="text"], input[type="number"], input[type="date"] { box-sizing: border-box; padding: 9px; border: 1px solid var(--divider-color); border-radius: 5px; background: var(--card-background-color); color: var(--primary-text-color); }
-  ha-entity-picker { width: 100%; }
+  ha-entity-picker { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
   select { min-width: 190px; }
   form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 20px; }
-  label { display: grid; gap: 6px; }
+  label { display: grid; gap: 6px; min-width: 0; }
+  .field-description { margin: 0; font-size: .85rem; color: var(--secondary-text-color); line-height: 1.4; }
   .check { display: flex; align-items: center; gap: 8px; }
   [hidden] { display: none !important; }
   .form-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
   .form-actions #remove { margin-left: auto; }
-  .settings-section { margin-top: 20px; }
-  .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .settings-section { grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
+  .settings-section select, .settings-section input[type="text"], .settings-section input[type="number"], .settings-section input[type="date"] { width: 100%; min-width: 0; max-width: 100%; }
+  .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
   .settings-section h2 { margin-top: 0; }
-  .settings-group { grid-column: 1 / -1; margin: 0; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
+  .settings-group { grid-column: 1 / -1; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
   .settings-group legend { padding: 0 6px; font-weight: 600; }
   .range-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
   .date-time-group { margin: 0 0 18px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }

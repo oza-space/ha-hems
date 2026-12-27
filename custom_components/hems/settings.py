@@ -48,6 +48,19 @@ def detect_power_scale(unit_of_measurement: object) -> float | None:
         return None
     return _DETECTED_POWER_UNIT_SCALES.get(unit_of_measurement.strip())
 
+
+def detect_soc_scale(
+    unit_of_measurement: object, value: float | None = None
+) -> float | None:
+    """Return the multiplier to convert a battery SoC reading to percent (0-100)."""
+    if isinstance(unit_of_measurement, str) and unit_of_measurement.strip() == "%":
+        return 1.0
+    if value is None:
+        return None
+    if 0 < value <= 1.0:
+        return 100.0
+    return 1.0
+
 DEFAULT_SENSOR_ENTITIES = {
     "import_from_grid_power": "sensor.tpj2bm207x_import_from_grid_power",
     "export_to_grid_power": "sensor.tpj2bm207x_export_to_grid_power",
@@ -65,8 +78,6 @@ DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS = 300.0
 DEFAULT_SETTINGS = {
     "enabled": True,
     "power_units": DEFAULT_POWER_UNITS,
-    "state_of_charge_scale": 1.0,
-    "override_duration_hours": 0.5,
     "sensor_unavailable_timeout_seconds": DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
     "latitude": None,
     "longitude": None,
@@ -272,15 +283,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         if number is None and key in optional_algorithm_keys:
             normalized_algorithm[key] = None
             continue
-        normalized_number = _finite_number(number, f"Algorithm setting {key}")
-        if key == "debit_precision_digits":
-            if not normalized_number.is_integer():
-                raise SettingsConfigurationError(
-                    "Debit precision must be a whole number from 0 to 12."
-                )
-            normalized_algorithm[key] = int(normalized_number)
-        else:
-            normalized_algorithm[key] = normalized_number
+        normalized_algorithm[key] = _finite_number(number, f"Algorithm setting {key}")
 
     if "power_units" in value:
         power_units = value["power_units"]
@@ -307,28 +310,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
                 f"Power unit for {key} must be 'auto', 'W', or 'kW'."
             )
         normalized_power_units[key] = unit
-
-    state_of_charge_scale = _finite_number(
-        value.get(
-            "state_of_charge_scale", defaults["state_of_charge_scale"]
-        ),
-        "State-of-charge scale",
-    )
-    if state_of_charge_scale <= 0:
-        raise SettingsConfigurationError(
-            "State-of-charge scale must be greater than zero."
-        )
-
-    override_duration = _finite_number(
-        value.get(
-            "override_duration_hours", defaults["override_duration_hours"]
-        ),
-        "Override duration",
-    )
-    if override_duration <= 0:
-        raise SettingsConfigurationError(
-            "Override duration must be greater than zero."
-        )
 
     sensor_unavailable_timeout_seconds = _finite_number(
         value.get(
@@ -372,8 +353,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     return {
         "enabled": enabled,
         "power_units": normalized_power_units,
-        "state_of_charge_scale": state_of_charge_scale,
-        "override_duration_hours": override_duration,
         "sensor_unavailable_timeout_seconds": sensor_unavailable_timeout_seconds,
         "latitude": latitude,
         "longitude": longitude,

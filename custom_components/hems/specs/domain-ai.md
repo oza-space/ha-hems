@@ -23,17 +23,13 @@ All numeric fields (except optional `solar_peak_power_kw` and `battery_capacity_
 
 | Field | Default | Constraint |
 | --- | --- | --- |
-| `battery_charging_limit_kw` | `1.5` | `>= 0` |
-| `battery_state_threshold_percent` | `30` | `0..100` |
 | `debit_mean_weight` | `0.07` | `0..1` |
 | `battery_charging_upper_percent` | `80` | `0..100`, `>= lower` |
 | `battery_charging_lower_percent` | `60` | `0..100`, `<= upper` |
-| `minimum_panel_production_percent` | `30` | `0..100` |
+| `cutOffTimeBeforeSunset` | `2.0` | `0..24` |
 | `solar_peak_power_kw` | `None` | `None` or finite `> 0` |
 | `battery_capacity_kwh` | `None` | `None` or finite `> 0` |
-| `battery_charge_safety_coefficient` | `2` | `>= 1` |
 | `power_fit_tolerance_kw` | `0.01` | `>= 0` |
-| `debit_precision_digits` | `3` | `int`, not `bool`, `0..12` |
 | `debit_strategy` | `"pid"` | `"weighted"` or `"pid"` |
 | `pid_kp` | `0.07` | `>= 0` |
 | `pid_ki` | `0.002` | `>= 0` |
@@ -105,7 +101,7 @@ Other fields: `export_to_grid_kw`, `import_from_grid_kw`, `battery_charging_kw`,
 battery_charging_diff = (
     input_data.battery_charging_kw
     if not battery_set_for_charging
-    else input_data.battery_charging_kw - config.battery_charging_limit_kw
+    else 0
 )
 battery_charging_diff = max(battery_charging_diff, 0)
 current_debit_kw = (
@@ -123,7 +119,7 @@ current_debit_kw = (
 - If `previous_debit_kw < 0`: `delta = current_debit_kw - previous_debit_kw` (immediate jump).
 - `weighted = previous_debit_kw + delta`
 - If `previous_debit_kw < 0 and weighted > 0`: `weighted = 0`.
-- Round to `config.debit_precision_digits`.
+- Round to `DEBIT_PRECISION_DIGITS` (`3`).
 - Export floor (`_not_below_export`): if `input_data.export_to_grid_kw > 0`, returns `max(weighted, input_data.export_to_grid_kw)`.
 - `update_deficit_state` is a no-op; `can_shed_group` always returns `True`.
 
@@ -140,7 +136,7 @@ current_debit_kw = (
 - `derivative = 0.0` if `_previous_error is None` else `(error - _previous_error) / elapsed_minutes`
 - `proposed = previous_debit_kw + kp * error + ki * _integral + kd * derivative`
 - Slew clamp: `[previous_debit_kw - pid_max_decrease_kw_per_minute * elapsed_minutes, previous_debit_kw + pid_max_increase_kw_per_minute * elapsed_minutes]`.
-- Rounds to `config.debit_precision_digits`. Does **not** apply `_not_below_export`.
+- Rounds to `DEBIT_PRECISION_DIGITS` (`3`). Does **not** apply `_not_below_export`.
 - Deficit persistence tracking:
   - `update_deficit_state(active_groups, config, now)`: drops inactive groups from `_deficit_since`. If `_last_current_debit_kw < 0`, sets `_deficit_since.setdefault(group_id, now)` for each active group. Else clears `_deficit_since`.
   - `can_shed_group(group_id, config, now)`: `True` iff group is in `_deficit_since` and `now - since >= timedelta(minutes=config.pid_deficit_persistence_minutes)`.
@@ -162,11 +158,11 @@ current_debit_kw = (
 
 ### 5.2 Automatic Pass (`_calculate_automatically`)
 
-1. `solar_production_time`: `panel_direct_sun_factor(...) * 100 >= config.minimum_panel_production_percent`.
+1. `solar_production_time`: `is_before_sunset_cutoff(latitude, longitude, now, config.cutOffTimeBeforeSunset)`.
 2. `predicted_output_kwh`: optional clear-sky forecast.
 3. `battery_charge_shortfall`:
    - `False` if `predicted_output_kwh is None` or `battery_capacity_kwh is None`.
-   - `required_kwh = battery_capacity_kwh * max(0.0, 100 - battery_soc_percent) / 100 * battery_charge_safety_coefficient`.
+   - `required_kwh = battery_capacity_kwh * max(0.0, 100 - battery_soc_percent) / 100 * BATTERY_CHARGE_SAFETY_COEFFICIENT`.
    - `True` when `predicted_output_kwh < required_kwh`.
 4. `battery_set_for_charging` hysteresis:
    - Outside `solar_production_time`: always `True`.
@@ -178,7 +174,7 @@ current_debit_kw = (
 7. If `debit_strategy.holds_on_transient_deficit`, call `debit_strategy.update_deficit_state(active_groups, config, input_data.now)`.
 8. **Branch A — `battery_charge_shortfall`:**
    - Calls `_shed_one_profile`: walks `candidate_profiles` in reverse, finds the first enabled profile, steps it down to its highest lower-power mode (ignoring `available_power_kw`) if one exists, otherwise removes it. Returns immediately.
-9. **Branch B — `battery_state_low` (`soc <= battery_state_threshold_percent`) OR `weighted_debit_kw < 0`:**
+9. **Branch B — `battery_state_low` (`soc <= battery_charging_lower_percent`) OR `weighted_debit_kw < 0`:**
    - If `holds_on_transient_deficit and not battery_state_low`: first calls `_adjust_variable_power_mode(candidate_profiles, enabled_ids, weighted_debit_kw)`; if it changes a mode, returns immediately.
    - Walks `candidate_profiles` in reverse. For the first enabled profile:
      - `available_power_kw = weighted_debit_kw + profile.max_power_kw`.

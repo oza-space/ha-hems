@@ -50,7 +50,7 @@
   - `getPowerSensorValueKw(entity_id, configured_unit)`:
     - Explicit `"W"` → `* 0.001`, `"kW"` → `* 1.0`.
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
-  - `state_of_charge` uses `getSensorValue(entity_id, settings["state_of_charge_scale"])`.
+  - `state_of_charge` uses `getSocSensorPercent(entity_id)`, which auto-detects the scale via `detect_soc_scale(unit_of_measurement, value)` (`%` → `1.0`; unitless `0 < value <= 1.0` → `100.0`; otherwise `1.0`).
 - **Startup state reconciliation (`actuator.py` + `coordinator.py`):**
   - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`, skipped in `dry_run_mode`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
   - For each group, configured non-off presets (`presets[1:]`) whose actions all match live HA state are candidates. The single most specific match (highest action count) is restored into `enabled_profile_ids` and `enabled_device_power_kw`; exact ties log a warning and are skipped. Groups whose preset entities are still `unknown`/`unavailable` remain pending and are retried on subsequent ticks.
@@ -97,8 +97,6 @@ settings:
     export_to_grid_power: auto
     battery_charging_power: auto
     battery_discharging_power: auto
-  state_of_charge_scale: 1.0
-  override_duration_hours: 0.5
   sensor_unavailable_timeout_seconds: 300.0
   dry_run_mode: false
   latitude: 50.0                   # null or float (-90..90)
@@ -111,18 +109,14 @@ settings:
     battery_discharging_power: sensor.tpj2bm207x_battery_discharging_power
     state_of_charge: sensor.tpj2bm207x_state_of_charge
   algorithm:
-    battery_charging_limit_kw: 1.5
-    battery_state_threshold_percent: 30.0
     battery_charging_upper_percent: 80.0
     battery_charging_lower_percent: 60.0
-    minimum_panel_production_percent: 30.0
+    cutOffTimeBeforeSunset: 2.0
     solar_peak_power_kw: 14.0      # null or > 0
     battery_capacity_kwh: 7.5      # null or > 0
-    battery_charge_safety_coefficient: 2.0
     power_fit_tolerance_kw: 0.01
     debit_controllers:
       debit_strategy: pid          # weighted | pid
-      debit_precision_digits: 3
       weighted:
         debit_mean_weight: 0.07
       pid:
@@ -142,8 +136,8 @@ devices:
 
 ### 4.2 Flattening / Nesting of Debit Controllers
 
-- On load: `_flatten_debit_controllers` moves `algorithm.debit_controllers.{debit_strategy, debit_precision_digits}`, `weighted.*`, and `pid.*` into the flat `settings["algorithm"]` dict matching `AlgorithmConfig`.
-- On save: `_nest_debit_controllers` moves `debit_strategy`, `debit_precision_digits`, `debit_mean_weight`, and all `pid_*` keys back under `algorithm.debit_controllers`.
+- On load: `_flatten_debit_controllers` moves `algorithm.debit_controllers.debit_strategy`, `weighted.*`, and `pid.*` into the flat `settings["algorithm"]` dict matching `AlgorithmConfig`.
+- On save: `_nest_debit_controllers` moves `debit_strategy`, `debit_mean_weight`, and all `pid_*` keys back under `algorithm.debit_controllers`.
 
 ### 4.3 Lenient Loading & Legacy Migration
 
@@ -170,7 +164,7 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
   - `set_device_override` prunes expired overrides and replaces any existing override for the same group.
   - `update_overrides_for_group_changes` renames or prunes overrides atomically when groups or presets change.
 - **Settings (`validate_settings`, `resolve_coordinates`):**
-  - Enforces all `AlgorithmConfig` constraints, finite positive `state_of_charge_scale` and `override_duration_hours`, finite non-negative `sensor_unavailable_timeout_seconds`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
+  - Enforces all `AlgorithmConfig` constraints, finite non-negative `sensor_unavailable_timeout_seconds`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
   - `resolve_coordinates` priority: explicit `(lat, lon)` in settings → HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
 
 ## 5. Actuation Layer (`actuator.py`)

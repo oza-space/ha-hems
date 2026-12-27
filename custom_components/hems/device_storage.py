@@ -139,10 +139,6 @@ def _flatten_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
     flat_algorithm = {k: v for k, v in algorithm.items() if k != "debit_controllers"}
     if "debit_strategy" in debit_controllers:
         flat_algorithm["debit_strategy"] = debit_controllers["debit_strategy"]
-    if "debit_precision_digits" in debit_controllers:
-        flat_algorithm["debit_precision_digits"] = debit_controllers[
-            "debit_precision_digits"
-        ]
     weighted = debit_controllers.get("weighted")
     if isinstance(weighted, dict):
         flat_algorithm.update(weighted)
@@ -162,7 +158,7 @@ def _nest_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
     weighted_keys = {"debit_mean_weight"}
     pid_keys = {k for k in algorithm if k.startswith("pid_")}
     debit_strategy = algorithm.get("debit_strategy", "pid")
-    controller_top_keys = {"debit_strategy", "debit_precision_digits"}
+    controller_top_keys = {"debit_strategy"}
 
     new_algorithm = {
         k: v
@@ -172,10 +168,6 @@ def _nest_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
     debit_controllers_block: dict[str, Any] = {
         "debit_strategy": debit_strategy,
     }
-    if "debit_precision_digits" in algorithm:
-        debit_controllers_block["debit_precision_digits"] = algorithm[
-            "debit_precision_digits"
-        ]
     debit_controllers_block["weighted"] = {
         k: algorithm[k] for k in weighted_keys if k in algorithm
     }

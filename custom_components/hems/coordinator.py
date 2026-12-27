@@ -46,6 +46,7 @@ from .settings import (
     DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
     POWER_UNIT_SCALES,
     detect_power_scale,
+    detect_soc_scale,
     get_settings,
     resolve_coordinates,
 )
@@ -267,6 +268,20 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             return None
         return value * scale
 
+    def getSocSensorPercent(self, sensorId: str) -> float | None:
+        """Read a battery state-of-charge sensor and auto-detect its scale to percent."""
+        sensor = self.hass.states.get(sensorId)
+        if sensor is None or sensor.state in ("unknown", "unavailable"):
+            return None
+        try:
+            value = float(sensor.state)
+        except (TypeError, ValueError):
+            return None
+        scale = detect_soc_scale(sensor.attributes.get("unit_of_measurement"), value)
+        if scale is None:
+            scale = 1.0
+        return value * scale
+
     def getPowerSensorValueKw(
         self, sensorId: str, configured_unit: str
     ) -> float | None:
@@ -342,9 +357,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 entities["battery_discharging_power"],
                 power_units["battery_discharging_power"],
             ),
-            "state_of_charge": self.getSensorValue(
+            "state_of_charge": self.getSocSensorPercent(
                 entities["state_of_charge"],
-                self.settings["state_of_charge_scale"],
             ),
         }
         missing = [

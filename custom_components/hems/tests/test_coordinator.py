@@ -228,8 +228,29 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
         hass.states.set(export_entity, "not-a-number")
 
         self.assertIsNone(coordinator.getSensorValue(soc_entity, 1.0))
+        self.assertIsNone(coordinator.getSocSensorPercent(soc_entity))
         self.assertIsNone(coordinator.getPowerSensorValueKw(export_entity, "auto"))
         self.assertIsNone(coordinator.getSensorValue("sensor.does_not_exist", 1.0))
+        self.assertIsNone(coordinator.getSocSensorPercent("sensor.does_not_exist"))
+
+    def test_soc_sensor_scale_auto_detection(self) -> None:
+        coordinator, hass, _actuator, settings = self._build_coordinator()
+        soc_entity = settings["sensor_entities"]["state_of_charge"]
+
+        hass.states.set(soc_entity, "0.5", "%")
+        self.assertEqual(coordinator.getSocSensorPercent(soc_entity), 0.5)
+
+        hass.states.set(soc_entity, "80", "%")
+        self.assertEqual(coordinator.getSocSensorPercent(soc_entity), 80.0)
+
+        hass.states.set(soc_entity, "0.8")
+        self.assertEqual(coordinator.getSocSensorPercent(soc_entity), 80.0)
+
+        hass.states.set(soc_entity, "75")
+        self.assertEqual(coordinator.getSocSensorPercent(soc_entity), 75.0)
+
+        hass.states.set(soc_entity, "0")
+        self.assertEqual(coordinator.getSocSensorPercent(soc_entity), 0.0)
 
     def test_transient_outage_skips_calculation_and_holds_state(self) -> None:
         coordinator, hass, actuator, settings = self._build_coordinator(timeout_seconds=60.0)
