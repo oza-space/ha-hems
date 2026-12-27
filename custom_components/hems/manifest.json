@@ -10,7 +10,8 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://here.com",
+  "documentation": "https://github.com/oza-space/ha-hems",
+  "issue_tracker": "https://github.com/oza-space/ha-hems/issues",
   "iot_class": "local_push",
   "requirements": [],
   "single_config_entry": true,
