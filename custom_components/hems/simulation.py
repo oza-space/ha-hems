@@ -140,7 +140,6 @@ def simulate_day(
     state_of_charge = float(battery_soc_percent)
     enabled_profile_ids: tuple[str, ...] = ()
     weighted_debit_kw = 0.0
-    battery_set_for_charging = True
     samples: list[dict[str, Any]] = []
     import_kwh = 0.0
     export_kwh = 0.0
@@ -224,7 +223,6 @@ def simulate_day(
         profile_transitions += len(set(enabled_profile_ids) ^ set(next_ids))
         enabled_profile_ids = next_ids
         weighted_debit_kw = result.weighted_debit_kw
-        battery_set_for_charging = result.battery_set_for_charging
         samples.append(
             {
                 "time": now.isoformat(),

@@ -238,16 +238,6 @@ def reconcile_group_states(
     return reconciled, pending_groups
 
 
-def reconcile_enabled_profile_ids(
-    hass: Any,
-    profiles: list[DeviceProfile],
-    variable_groups: list[VariableDeviceGroup],
-) -> list[str]:
-    """Infer currently active profile IDs from live Home Assistant entity states."""
-    reconciled, _pending = reconcile_group_states(hass, profiles, variable_groups)
-    return reconciled
-
-
 class HomeAssistantActuator(Actuator):
     """Actuator that reads HA states and calls services idempotently."""
 

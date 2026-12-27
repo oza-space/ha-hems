@@ -83,12 +83,7 @@ async def _async_update_listener(
     hass: HomeAssistant, config_entry: HemsConfigEntry
 ) -> None:
     """Handle config options update."""
-    domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
-    domain_data["reloading"] = True
-    try:
-        await hass.config_entries.async_reload(config_entry.entry_id)
-    finally:
-        domain_data["reloading"] = False
+    await hass.config_entries.async_reload(config_entry.entry_id)
 
 
 async def async_remove_config_entry_device(

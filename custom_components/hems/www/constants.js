@@ -127,11 +127,6 @@ export const POWER_UNITS = [
   ["kW", "Kilowatt (kW)"],
 ];
 
-export const POWER_UNIT_SCALES = {
-  W: 0.001,
-  kW: 1,
-};
-
 export const DETECTED_POWER_UNIT_SCALES = {
   mW: 0.000001,
   W: 0.001,
@@ -159,7 +154,7 @@ export const PANEL_STYLES = `
   :host { display: block; color: var(--primary-text-color); }
   main { max-width: 1400px; margin: 0 auto; padding: 24px; }
   h1 { margin: 0 0 20px; font-size: 1.8rem; }
-  .toolbar, .tabs, .actions, .status-line { display: flex; align-items: center; gap: 12px; }
+  .toolbar, .tabs, .actions { display: flex; align-items: center; gap: 12px; }
   .toolbar { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
   .tabs { border-bottom: 1px solid var(--divider-color); margin-bottom: 20px; }
   .tabs button { border-radius: 6px 6px 0 0; background: transparent; border-bottom: 2px solid transparent; }
@@ -178,19 +173,8 @@ export const PANEL_STYLES = `
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 11px 8px; border-bottom: 1px solid var(--divider-color); text-align: left; }
   th { color: var(--secondary-text-color); font-weight: 500; }
-  .override-hours { width: 100%; max-width: 160px; }
-  .override-state { display: block; margin-bottom: 6px; color: var(--secondary-text-color); }
   .override-submenu { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; background: var(--secondary-background-color); border-radius: 6px; }
   .override-submenu select { min-width: 130px; }
-  .manual-control { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--divider-color); }
-  .manual-control h3 { margin: 0 0 6px; }
-  .manual-control p { margin: 6px 0 12px; }
-  tr.enabled-device-row { background: color-mix(in srgb, var(--success-color, #2e7d32) 14%, transparent); }
-  tr.enabled-device-row td { color: var(--success-color, #2e7d32); }
-  tr.override-on-row { background: color-mix(in srgb, var(--success-color, #2e7d32) 14%, transparent); }
-  tr.override-on-row td { color: var(--success-color, #2e7d32); }
-  tr.override-off-row { background: color-mix(in srgb, var(--error-color, #b3261e) 12%, transparent); }
-  tr.override-off-row td { color: var(--error-color, #b3261e); }
   .table-wrap { overflow-x: auto; }
   select, input[type="text"], input[type="number"], input[type="date"] { box-sizing: border-box; padding: 9px; border: 1px solid var(--divider-color); border-radius: 5px; background: var(--card-background-color); color: var(--primary-text-color); }
   ha-entity-picker { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
@@ -201,16 +185,12 @@ export const PANEL_STYLES = `
   .check { display: flex; align-items: center; gap: 8px; }
   [hidden] { display: none !important; }
   .form-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
-  .form-actions #remove { margin-left: auto; }
   .settings-section { grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
   .settings-section select, .settings-section input[type="text"], .settings-section input[type="number"], .settings-section input[type="date"] { width: 100%; min-width: 0; max-width: 100%; }
   .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
   .settings-section h2 { margin-top: 0; }
   .settings-group { grid-column: 1 / -1; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; margin: 0; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
   .settings-group legend { padding: 0 6px; font-weight: 600; }
-  .range-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
-  .date-time-group { margin: 0 0 18px; padding: 14px; border: 1px solid var(--divider-color); border-radius: 6px; }
-  .date-time-group legend { padding: 0 6px; font-weight: 600; }
   .range-control { display: grid; gap: 8px; }
   .range-heading { display: flex; justify-content: space-between; gap: 12px; }
   input[type="range"] { width: 100%; accent-color: var(--primary-color); }

@@ -6,8 +6,6 @@ DOMAIN = "hems"
 UPDATE_COOLDOWN_SECONDS = 10
 # Recalculate when sensors are quiet, so overrides and timers still expire.
 FALLBACK_UPDATE_SECONDS = 30
-# Default duration (hours) for manual device overrides.
-DEFAULT_OVERRIDE_DURATION_HOURS = 0.5
 
 STATUS_UPDATE_EVENT = f"{DOMAIN}_status_updated"
 PANEL_URL_PATH = DOMAIN
