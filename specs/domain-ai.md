@@ -35,7 +35,7 @@ All numeric fields (except optional `solar_peak_power_kw` and `battery_capacity_
 | `battery_charge_safety_coefficient` | `2` | `>= 1` |
 | `power_fit_tolerance_kw` | `0.01` | `>= 0` |
 | `debit_precision_digits` | `3` | `int`, not `bool`, `0..12` |
-| `debit_strategy` | `"weighted"` | `"weighted"` or `"pid"` |
+| `debit_strategy` | `"pid"` | `"weighted"` or `"pid"` |
 | `pid_kp` | `0.07` | `>= 0` |
 | `pid_ki` | `0.002` | `>= 0` |
 | `pid_kd` | `0.0` | `>= 0` |

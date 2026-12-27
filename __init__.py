@@ -5,13 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
 from .coordinator import HemsCoordinator
 from .device_storage import async_load_or_migrate_device_config
+from .history_store import HemsHistoryStore
 from .panel import async_register_panel, async_remove_panel
 
 PLATFORMS: list[Platform] = []
@@ -39,6 +40,9 @@ async def async_setup_entry(
         _warnings,
     ) = await async_load_or_migrate_device_config(hass, configEntry)
 
+    history_store = HemsHistoryStore(hass, configEntry.entry_id)
+    await history_store.async_load()
+
     coordinator = HemsCoordinator(
         hass,
         configEntry,
@@ -46,6 +50,16 @@ async def async_setup_entry(
         profiles=devices,
         variable_groups=variable_groups,
         device_overrides=device_overrides,
+        history_store=history_store,
+    )
+
+    async def _async_save_history_on_stop(_event: Event) -> None:
+        await coordinator.async_shutdown()
+
+    configEntry.async_on_unload(
+        hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, _async_save_history_on_stop
+        )
     )
 
     await coordinator.async_config_entry_first_refresh()

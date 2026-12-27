@@ -5,7 +5,10 @@ import {
   STATUS_EVENT,
 } from "./constants.js";
 import { renderDevices } from "./devices_tab.js";
-import { renderPriorities } from "./priorities_tab.js";
+import {
+  renderPriorities,
+  updatePrioritiesLive,
+} from "./priorities_tab.js";
 import { renderSettings } from "./settings_tab.js";
 import {
   renderDryRun,
@@ -36,6 +39,19 @@ class HemsPanel extends HTMLElement {
     this._daySimulationIndex = 0;
     this._daySimulationPlaying = false;
     this._daySimulationTimer = null;
+    this._historyByEntry = {};
+    this._historyLoading = new Set();
+    this._lastHistoryFetch = {};
+    this._historyRefreshTimer = null;
+    this._onVisibilityChange = () => {
+      if (
+        document.visibilityState === "visible" &&
+        this._activeTab === "priorities" &&
+        this._selectedEntryId
+      ) {
+        this._fetchHistory(this._selectedEntryId);
+      }
+    };
   }
 
   connectedCallback() {
@@ -60,6 +76,12 @@ class HemsPanel extends HTMLElement {
       return;
     }
     this._started = true;
+    document.addEventListener("visibilitychange", this._onVisibilityChange);
+    this._historyRefreshTimer = setInterval(() => {
+      if (this._activeTab === "priorities" && this._selectedEntryId) {
+        this._fetchHistory(this._selectedEntryId, { force: true });
+      }
+    }, 300_000);
     this._load();
     this._subscribe();
   }
@@ -67,6 +89,11 @@ class HemsPanel extends HTMLElement {
   disconnectedCallback() {
     this._eventUnsubscribe?.();
     this._stopDaySimulationPlayback();
+    document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    if (this._historyRefreshTimer !== null) {
+      clearInterval(this._historyRefreshTimer);
+      this._historyRefreshTimer = null;
+    }
     this._started = false;
   }
 
@@ -131,7 +158,125 @@ class HemsPanel extends HTMLElement {
         }
       } else {
         this._render();
+        if (loaded && this._activeTab === "priorities" && this._selectedEntryId) {
+          this._fetchHistory(this._selectedEntryId, { force: true });
+        }
       }
+    }
+  }
+
+  async _fetchHistory(entryId, { force = false } = {}) {
+    if (!this._hass || !entryId || this._historyLoading.has(entryId)) {
+      return;
+    }
+    const lastFetch = this._lastHistoryFetch[entryId] || 0;
+    if (!force && Date.now() - lastFetch < 60_000 && this._historyByEntry[entryId]) {
+      return;
+    }
+    this._historyLoading.add(entryId);
+    try {
+      const history = await this._hass.callWS({
+        type: `${DOMAIN}/get_history`,
+        entry_id: entryId,
+      });
+      this._historyByEntry[entryId] = history;
+      this._lastHistoryFetch[entryId] = Date.now();
+      if (entryId === this._selectedEntryId && this._activeTab === "priorities") {
+        updatePrioritiesLive(this);
+      }
+    } catch (_error) {
+      // Keep existing cached history on transient errors.
+    } finally {
+      this._historyLoading.delete(entryId);
+    }
+  }
+
+  _applyLiveHistoryUpdate(entry, eventData) {
+    const entryId = entry.entry_id;
+    const history = this._historyByEntry[entryId];
+    if (!history) {
+      return;
+    }
+    const ts =
+      typeof eventData.timestamp === "number"
+        ? Math.floor(eventData.timestamp)
+        : Math.floor(Date.now() / 1000);
+    const cutoff = ts - 86400;
+    history.window_end = Math.max(history.window_end || ts, ts);
+    history.window_start = history.window_end - 86400;
+
+    // Update coverage
+    const covList = Array.isArray(history.coverage) ? history.coverage : [];
+    const covStatus =
+      entry.enabled === false
+        ? null
+        : entry.sensor_warnings?.length
+          ? "unhealthy"
+          : "ok";
+    if (covStatus === null) {
+      if (covList.length && covList[covList.length - 1].end === null) {
+        covList[covList.length - 1].end = ts;
+      }
+    } else if (
+      covList.length &&
+      covList[covList.length - 1].status === covStatus &&
+      covList[covList.length - 1].end >= ts - 180
+    ) {
+      covList[covList.length - 1].end = ts;
+    } else {
+      if (covList.length && covList[covList.length - 1].end > ts) {
+        covList[covList.length - 1].end = ts;
+      }
+      covList.push({ start: ts, end: ts, status: covStatus });
+    }
+    history.coverage = covList.filter((seg) => seg.end > cutoff);
+
+    // Update intervals
+    const intervals = history.intervals || {};
+    const enabledSet = new Set(entry.enabled_profile_ids || []);
+    const allPids = new Set([...Object.keys(intervals), ...enabledSet]);
+    for (const pid of allPids) {
+      const segs = Array.isArray(intervals[pid]) ? intervals[pid] : [];
+      const last = segs[segs.length - 1];
+      if (entry.enabled !== false && enabledSet.has(pid)) {
+        if (last && last.end >= ts - 180) {
+          last.end = ts;
+        } else {
+          segs.push({ start: ts, end: ts });
+        }
+      }
+      const kept = segs.filter((seg) => seg.end > cutoff);
+      if (kept.length) {
+        intervals[pid] = kept;
+      } else {
+        delete intervals[pid];
+      }
+    }
+    history.intervals = intervals;
+
+    // Append sample if >= 60s since last sample and automation enabled
+    if (entry.enabled !== false && eventData.instant_values) {
+      const samples = Array.isArray(history.samples) ? history.samples : [];
+      const lastSample = samples[samples.length - 1];
+      if (!lastSample || ts - lastSample.t >= 60) {
+        const iv = eventData.instant_values;
+        samples.push({
+          t: ts,
+          p: iv.solar_production_kw ?? null,
+          d: iv.weighted_debit_kw ?? null,
+          i: iv.import_from_grid_kw ?? null,
+          e: iv.export_to_grid_kw ?? null,
+          c: iv.battery_charging_kw ?? null,
+          x: iv.battery_discharging_kw ?? null,
+        });
+      }
+      // Keep 1 anchor sample before cutoff
+      let firstIn = 0;
+      while (firstIn < samples.length && samples[firstIn].t < cutoff) {
+        firstIn += 1;
+      }
+      const keepFrom = Math.max(0, firstIn - 1);
+      history.samples = keepFrom > 0 ? samples.slice(keepFrom) : samples;
     }
   }
 
@@ -159,13 +304,17 @@ class HemsPanel extends HTMLElement {
           if ("sensor_warnings" in event.data) {
             entry.sensor_warnings = event.data.sensor_warnings;
           }
+          if ("instant_values" in event.data) {
+            entry.instant_values = event.data.instant_values;
+          }
           entry.available = true;
           entry.last_updated = event.data.last_updated;
+          this._applyLiveHistoryUpdate(entry, event.data);
           if (
             entry.entry_id === this._selectedEntryId &&
             this._activeTab === "priorities"
           ) {
-            this._render();
+            updatePrioritiesLive(this);
           }
         },
         STATUS_EVENT,
@@ -227,6 +376,7 @@ class HemsPanel extends HTMLElement {
       this._activeTab = "priorities";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
       this._render();
+      this._fetchHistory(this._selectedEntryId, { force: true });
     });
 
     const prioritiesTab = root.querySelector("#priorities-tab");
@@ -242,6 +392,7 @@ class HemsPanel extends HTMLElement {
       this._activeTab = "priorities";
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
       this._render();
+      this._fetchHistory(this._selectedEntryId, { force: true });
     });
     devicesTab.addEventListener("click", () => {
       this._stopDaySimulationPlayback();

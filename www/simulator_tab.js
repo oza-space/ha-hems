@@ -187,7 +187,7 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
     table.innerHTML = `
       <thead><tr>
         <th>Priority</th><th>Device profile</th><th>Group</th>
-        <th>Power (kW)</th><th>Preview</th>
+        <th>Power (kW)</th>
       </tr></thead>`;
     table.append(document.createElement("tbody"));
     tableWrap.append(table);
@@ -208,13 +208,13 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
       const row = body.insertRow();
       row.dataset.empty = "true";
       const cell = row.insertCell();
-      cell.colSpan = 5;
+      cell.colSpan = 4;
       cell.textContent = "No device profiles are configured.";
     } else {
       profiles.forEach((profile) => {
         const row = body.insertRow();
         row.dataset.profileId = profile.profile_id;
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < 4; index += 1) {
           row.insertCell();
         }
       });
@@ -251,7 +251,6 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
       profile.profile_id,
       groupLabel,
       `${powerKw} kW`,
-      isEnabled ? "Enabled" : "Not selected",
     ];
     cells.forEach((text, cellIndex) => {
       row.cells[cellIndex].textContent = text;

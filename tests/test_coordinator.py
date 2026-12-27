@@ -59,6 +59,23 @@ def _install_ha_stubs() -> None:
 
     ha_uc.TimestampDataUpdateCoordinator = _FakeCoordinator
 
+    ha_storage = types.ModuleType("homeassistant.helpers.storage")
+
+    class _FakeStore:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def async_load(self):
+            return None
+
+        async def async_save(self, data) -> None:
+            pass
+
+        def async_delay_save(self, data_func, delay) -> None:
+            pass
+
+    ha_storage.Store = _FakeStore
+
     sys.modules.setdefault("homeassistant", ha_mod)
     sys.modules.setdefault("homeassistant.util", ha_util)
     sys.modules.setdefault("homeassistant.util.dt", ha_dt)
@@ -67,6 +84,7 @@ def _install_ha_stubs() -> None:
     sys.modules.setdefault("homeassistant.helpers", ha_helpers)
     sys.modules.setdefault("homeassistant.helpers.debounce", ha_debounce)
     sys.modules.setdefault("homeassistant.helpers.event", ha_event)
+    sys.modules.setdefault("homeassistant.helpers.storage", ha_storage)
     sys.modules.setdefault("homeassistant.helpers.update_coordinator", ha_uc)
 
 
@@ -606,6 +624,66 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
         self.assertEqual(captured_enabled, [(), ("car_1",)])
         self.assertEqual(coordinator.data.enabled_profile_ids, ["car_1"])
         self.assertEqual(actuator.calls[-1], (["car_1"], ["car_1"]))
+
+
+class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
+    def test_optional_solar_missing_does_not_warn_or_shed(self) -> None:
+        settings = default_settings()
+        settings["sensor_entities"]["solar_production_power"] = "sensor.pv_power"
+        settings["power_units"]["solar_production_power"] = "kW"
+        settings["sensor_unavailable_timeout_seconds"] = 0.0
+        settings["dry_run_mode"] = True
+
+        states = _make_healthy_states(settings)
+        states["sensor.pv_power"] = FakeState("unavailable")
+        hass = FakeHass(states)
+        entry = FakeConfigEntry()
+        profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
+        groups = [
+            {
+                "deviceId": "car",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "1", "max_power_kw": 1.4, "actions": []},
+                ],
+            }
+        ]
+        history_store = MagicMock()
+        coordinator = HemsCoordinator(
+            hass,
+            entry,
+            settings=settings,
+            profiles=profiles,
+            variable_groups=groups,
+            device_overrides=[],
+            history_store=history_store,
+        )
+        coordinator.actuator = FakeActuator()
+        coordinator._engine.calculate = MagicMock(
+            return_value=StateOutput(
+                weighted_debit_kw=2.0,
+                battery_set_for_charging=False,
+                solar_production_time=True,
+                enabled_profile_ids=("car_1",),
+            )
+        )
+
+        asyncio.run(coordinator._async_update_data())
+        self.assertEqual(coordinator.sensor_warnings, [])
+        self.assertEqual(coordinator.data.enabled_profile_ids, ["car_1"])
+        self.assertIsNone(coordinator.get_instant_values()["solar_production_kw"])
+        self.assertEqual(coordinator.get_instant_values()["weighted_debit_kw"], 2.0)
+        history_store.record_state.assert_called_once()
+        event_data = hass.bus.events[-1][1]
+        self.assertIn("instant_values", event_data)
+        self.assertIn("timestamp", event_data)
+        self.assertIsNone(event_data["instant_values"]["solar_production_kw"])
+
+        # Setting a valid solar reading populates instant_values without warning.
+        hass.states.set("sensor.pv_power", "4.5", "kW")
+        asyncio.run(coordinator._async_update_data())
+        self.assertEqual(coordinator.get_instant_values()["solar_production_kw"], 4.5)
+        self.assertEqual(coordinator.sensor_warnings, [])
 
 
 if __name__ == "__main__":
