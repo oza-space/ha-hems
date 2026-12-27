@@ -161,6 +161,19 @@ class TestYamlRoundTrip(unittest.TestCase):
         self.assertEqual(overrides, [])
         self.assertEqual(warnings[0]["code"], "yaml_read_error")
 
+    def test_load_distinguishes_absent_and_empty_device_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "hems_config.yaml"
+            _save_yaml_sync(path, [], [], device_overrides=None)
+            _s, _d, _g, overrides_absent, warnings = _load_yaml_sync(path)
+            self.assertEqual(warnings, [])
+            self.assertIsNone(overrides_absent)
+
+            _save_yaml_sync(path, [], [], device_overrides=[])
+            _s, _d, _g, overrides_empty, warnings = _load_yaml_sync(path)
+            self.assertEqual(warnings, [])
+            self.assertEqual(overrides_empty, [])
+
 
 class TestLenientNormalization(unittest.TestCase):
     def test_normalize_device_lenient_handles_bad_values(self) -> None:

@@ -509,9 +509,12 @@ export function renderVariableGroups(panel, content) {
               if (rawData) {
                 try {
                   const parsed = JSON.parse(rawData);
-                  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-                    actionObj.data = parsed;
+                  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                    panel._error = `Action data for ${actionName} must be a JSON object.`;
+                    panel._render();
+                    return;
                   }
+                  actionObj.data = parsed;
                 } catch {
                   panel._error = `Invalid JSON in action data for ${actionName}.`;
                   panel._render();

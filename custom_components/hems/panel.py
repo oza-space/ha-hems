@@ -310,15 +310,22 @@ async def websocket_save_variable_groups(
         return
 
     old_groups = list(coordinator.variable_groups)
+    old_group_ids = {get_group_id(g) for g in old_groups if get_group_id(g)}
+    new_group_ids = {get_group_id(g) for g in groups if get_group_id(g)}
     renamed_groups: dict[str, str] = {}
     if len(old_groups) == len(groups):
-        for old_g, new_g in zip(old_groups, groups):
-            old_id = get_group_id(old_g)
-            new_id = get_group_id(new_g)
-            if old_id and new_id and old_id != new_id:
+        changed_pairs = [
+            (old_id, new_id)
+            for old_g, new_g in zip(old_groups, groups)
+            if (old_id := get_group_id(old_g))
+            and (new_id := get_group_id(new_g))
+            and old_id != new_id
+        ]
+        if len(changed_pairs) == 1:
+            old_id, new_id = changed_pairs[0]
+            if old_id not in new_group_ids and new_id not in old_group_ids:
                 renamed_groups[old_id] = new_id
 
-    new_group_ids = {get_group_id(g) for g in groups if get_group_id(g)}
     deleted_group_ids = {
         get_group_id(g)
         for g in old_groups
@@ -526,13 +533,6 @@ async def websocket_set_device_override(
         connection.send_error(msg["id"], "invalid_override", str(err))
         return
 
-    await async_save_device_config(
-        hass,
-        list(coordinator.profiles),
-        list(coordinator.variable_groups),
-        coordinator.settings,
-        device_overrides=updated_overrides,
-    )
     try:
         await coordinator.async_apply_manual_override(
             profile_id, enabled, updated_overrides
@@ -540,6 +540,14 @@ async def websocket_set_device_override(
     except DeviceConfigurationError as err:
         connection.send_error(msg["id"], "profile_not_found", str(err))
         return
+
+    await async_save_device_config(
+        hass,
+        list(coordinator.profiles),
+        list(coordinator.variable_groups),
+        coordinator.settings,
+        device_overrides=list(coordinator.device_overrides),
+    )
 
     hass.async_create_task(coordinator.async_request_refresh())
     connection.send_result(msg["id"], {})
