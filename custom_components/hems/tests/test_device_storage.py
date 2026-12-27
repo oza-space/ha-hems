@@ -101,6 +101,7 @@ class TestYamlRoundTrip(unittest.TestCase):
                 {
                     "profile_id": "boiler",
                     "device_group_id": "boiler",
+                    "preset_name": "",
                 }
             ]
             groups = [
@@ -244,13 +245,14 @@ class TestCheckEntityHealth(unittest.TestCase):
         self.assertNotIn("max_power_kw", dev)
         self.assertEqual(dev["profile_id"], "car_1")
         self.assertEqual(dev["device_group_id"], "car")
+        self.assertEqual(dev["preset_name"], "1")
 
 
 class TestDeviceOverrides(unittest.TestCase):
     def test_filter_valid_device_overrides_drops_only_invalid_entries(self) -> None:
         profiles = [
-            {"profile_id": "car_1", "device_group_id": "car"},
-            {"profile_id": "boiler_on", "device_group_id": "boiler"},
+            {"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"},
+            {"profile_id": "boiler_on", "device_group_id": "boiler", "preset_name": "on"},
         ]
         raw = [
             {
@@ -274,8 +276,8 @@ class TestDeviceOverrides(unittest.TestCase):
 
     def test_set_device_override_prunes_expired_and_replaces_same_group(self) -> None:
         profiles = [
-            {"profile_id": "car_1", "device_group_id": "car"},
-            {"profile_id": "boiler_on", "device_group_id": "boiler"},
+            {"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"},
+            {"profile_id": "boiler_on", "device_group_id": "boiler", "preset_name": "on"},
         ]
         now = datetime(2026, 12, 26, 18, 0, tzinfo=UTC)
         existing = [
@@ -301,7 +303,7 @@ class TestDeviceOverrides(unittest.TestCase):
 
     def test_update_overrides_for_group_changes_renames_and_prunes(self) -> None:
         profiles = [
-            {"profile_id": "ev_1", "device_group_id": "ev"},
+            {"profile_id": "ev_1", "device_group_id": "ev", "preset_name": "1"},
         ]
         existing = [
             {

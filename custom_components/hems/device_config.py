@@ -48,6 +48,7 @@ class DeviceProfile(TypedDict):
 
     profile_id: str
     device_group_id: str
+    preset_name: str
 
 
 class DeviceOverride(TypedDict):
@@ -320,6 +321,7 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
 
         profile_id = item.get("profile_id")
         device_group_id = item.get("device_group_id")
+        preset_name = item.get("preset_name")
 
         if not isinstance(profile_id, str) or not profile_id.strip():
             raise DeviceConfigurationError(f"Device {index + 1} needs a profile ID.")
@@ -327,9 +329,14 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
             raise DeviceConfigurationError(
                 f"Device {profile_id.strip()} needs a device group ID."
             )
+        if not isinstance(preset_name, str) or not preset_name.strip():
+            raise DeviceConfigurationError(
+                f"Device {profile_id.strip()} needs a preset name."
+            )
 
         profile_id = profile_id.strip()
         device_group_id = device_group_id.strip()
+        preset_name = preset_name.strip()
         if profile_id in seen_ids:
             raise DeviceConfigurationError(f"Profile ID {profile_id} is duplicated.")
         seen_ids.add(profile_id)
@@ -338,6 +345,7 @@ def validate_device_profiles(value: object) -> list[DeviceProfile]:
             {
                 "profile_id": profile_id,
                 "device_group_id": device_group_id,
+                "preset_name": preset_name,
             }
         )
 
@@ -565,17 +573,20 @@ def validate_device_profiles_against_groups(
     if not variable_groups:
         return
 
+    groups_by_id = {get_group_id(g): g for g in variable_groups}
     for profile in profiles:
         pid = profile["profile_id"]
-        parsed = parse_preset_id(pid, variable_groups)
-        if parsed is None:
-            _LOGGER.warning(
-                "Priority list references unknown preset '%s'.",
-                pid,
-            )
-            continue
-        _group_id, preset_name = parsed
+        preset_name = profile["preset_name"]
         if preset_name == RESERVED_OFF_PRESET_NAME:
             raise DeviceConfigurationError(
                 f"Priority list cannot select reserved '{RESERVED_OFF_PRESET_NAME}' preset '{pid}'."
+            )
+        group = groups_by_id.get(profile["device_group_id"])
+        if group is None or not any(
+            str(preset.get("name") or "").strip() == preset_name
+            for preset in group.get("presets", [])
+        ):
+            _LOGGER.warning(
+                "Priority list references unknown preset '%s'.",
+                pid,
             )

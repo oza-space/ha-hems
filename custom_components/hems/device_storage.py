@@ -209,19 +209,32 @@ def _normalize_device_lenient(
     """Normalize a device profile entry without dropping or crashing on bad entities."""
     profile_id = str(item.get("profile_id") or f"unknown_{index + 1}").strip()
     raw_group_id = item.get("device_group_id")
+    raw_preset_name = item.get("preset_name")
+    parsed = (
+        parse_preset_id(profile_id, variable_groups)
+        if variable_groups
+        and (
+            not isinstance(raw_group_id, str)
+            or not raw_group_id.strip()
+            or not isinstance(raw_preset_name, str)
+            or not raw_preset_name.strip()
+        )
+        else None
+    )
     if isinstance(raw_group_id, str) and raw_group_id.strip():
         group_id = raw_group_id.strip()
     else:
-        parsed = (
-            parse_preset_id(profile_id, variable_groups)
-            if variable_groups
-            else None
-        )
         group_id = parsed[0] if parsed is not None else profile_id
+
+    if isinstance(raw_preset_name, str) and raw_preset_name.strip():
+        preset_name = raw_preset_name.strip()
+    else:
+        preset_name = parsed[1] if parsed is not None else ""
 
     return {
         "profile_id": profile_id,
         "device_group_id": group_id,
+        "preset_name": preset_name,
     }
 
 
@@ -508,21 +521,13 @@ def check_entity_health(
                         }
                     )
 
+    groups_by_id = {get_group_id(g): g for g in variable_groups}
     for profile in devices:
         profile_id = str(profile.get("profile_id") or "")
+        g_id = str(profile.get("device_group_id") or "")
+        p_name = str(profile.get("preset_name") or "")
         if variable_groups:
-            parsed = parse_preset_id(profile_id, variable_groups)
-            if parsed is None:
-                warnings.append(
-                    {
-                        "scope": "device",
-                        "profile_id": profile_id,
-                        "code": "unknown_preset",
-                        "message": f"Preset '{profile_id}' does not match any configured group preset.",
-                    }
-                )
-                continue
-            g_id, p_name = parsed
+            group = groups_by_id.get(g_id)
             if p_name == RESERVED_OFF_PRESET_NAME:
                 warnings.append(
                     {
@@ -531,6 +536,18 @@ def check_entity_health(
                         "group_id": g_id,
                         "code": "reserved_off_preset",
                         "message": f"Priority list cannot select reserved '{RESERVED_OFF_PRESET_NAME}' preset '{profile_id}'.",
+                    }
+                )
+            elif group is None or not any(
+                str(preset.get("name") or "").strip() == p_name
+                for preset in group.get("presets", [])
+            ):
+                warnings.append(
+                    {
+                        "scope": "device",
+                        "profile_id": profile_id,
+                        "code": "unknown_preset",
+                        "message": f"Preset '{profile_id}' does not match any configured group preset.",
                     }
                 )
 

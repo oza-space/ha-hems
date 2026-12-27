@@ -13,7 +13,6 @@ from .device_config import (
     GroupPreset,
     VariableDeviceGroup,
     get_group_id,
-    parse_preset_id,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,44 +36,44 @@ class Actuator(ABC):
 
 
 def _resolve_group_transitions(
+    profiles: list[DeviceProfile],
     variable_groups: list[VariableDeviceGroup],
     enabled_profile_ids: set[str],
     previous_enabled_profile_ids: set[str],
 ) -> list[tuple[VariableDeviceGroup, GroupPreset | None, GroupPreset | None]]:
     """For each group, return (group, previous_preset, active_preset)."""
     groups_by_id = {get_group_id(g): g for g in variable_groups}
+    profiles_by_id = {p["profile_id"]: p for p in profiles}
+
+    def _resolve_preset(pid: str) -> tuple[str, GroupPreset] | None:
+        profile = profiles_by_id.get(pid)
+        if profile is None:
+            return None
+        group_id = profile["device_group_id"]
+        preset_name = profile["preset_name"]
+        group = groups_by_id.get(group_id)
+        if group is None:
+            return None
+        preset = next(
+            (p for p in group["presets"] if p["name"] == preset_name),
+            None,
+        )
+        if preset is None:
+            return None
+        return group_id, preset
+
     active_by_group: dict[str, GroupPreset] = {}
     prev_by_group: dict[str, GroupPreset] = {}
 
     for pid in previous_enabled_profile_ids:
-        parsed = parse_preset_id(pid, variable_groups)
-        if parsed is None:
-            continue
-        group_id, preset_name = parsed
-        group = groups_by_id.get(group_id)
-        if group is None:
-            continue
-        preset = next(
-            (p for p in group["presets"] if p["name"] == preset_name),
-            None,
-        )
-        if preset is not None:
-            prev_by_group[group_id] = preset
+        resolved = _resolve_preset(pid)
+        if resolved is not None:
+            prev_by_group[resolved[0]] = resolved[1]
 
     for pid in enabled_profile_ids:
-        parsed = parse_preset_id(pid, variable_groups)
-        if parsed is None:
-            continue
-        group_id, preset_name = parsed
-        group = groups_by_id.get(group_id)
-        if group is None:
-            continue
-        preset = next(
-            (p for p in group["presets"] if p["name"] == preset_name),
-            None,
-        )
-        if preset is not None:
-            active_by_group[group_id] = preset
+        resolved = _resolve_preset(pid)
+        if resolved is not None:
+            active_by_group[resolved[0]] = resolved[1]
 
     transitions: list[tuple[VariableDeviceGroup, GroupPreset | None, GroupPreset | None]] = []
     for group in variable_groups:
@@ -135,12 +134,10 @@ def reconcile_group_states(
     if not profiles or not variable_groups:
         return [], set()
 
-    profiles_by_group_and_preset: dict[tuple[str, str], str] = {}
-    for profile in profiles:
-        pid = profile["profile_id"]
-        parsed = parse_preset_id(pid, variable_groups)
-        if parsed is not None:
-            profiles_by_group_and_preset[parsed] = pid
+    profiles_by_group_and_preset: dict[tuple[str, str], str] = {
+        (profile["device_group_id"], profile["preset_name"]): profile["profile_id"]
+        for profile in profiles
+    }
 
     reconciled: list[str] = []
     pending_groups: set[str] = set()
@@ -205,7 +202,7 @@ class HomeAssistantActuator(Actuator):
 
         if variable_groups:
             for group, prev_preset, active_preset in _resolve_group_transitions(
-                variable_groups, enabled_set, prev_set
+                profiles, variable_groups, enabled_set, prev_set
             ):
                 errors = await self._apply_group_transition(
                     group, prev_preset, active_preset
@@ -216,11 +213,7 @@ class HomeAssistantActuator(Actuator):
         result: dict[str, dict[str, Any]] = {}
         for profile in profiles:
             pid = profile["profile_id"]
-            gid = profile.get("device_group_id")
-            if not gid and variable_groups:
-                parsed = parse_preset_id(pid, variable_groups)
-                if parsed is not None:
-                    gid = parsed[0]
+            gid = profile["device_group_id"]
             state: dict[str, Any] = {
                 "enabled": pid in enabled_set,
                 "simulated": False,
