@@ -163,9 +163,30 @@ export function renderVariableGroups(panel, content) {
   if (!panel._expandedGroups) {
     panel._expandedGroups = new Set();
   }
-  if (!panel._expandedPresets) {
-    panel._expandedPresets = new Set();
+  if (!(panel._expandedPresets instanceof Map)) {
+    panel._expandedPresets = new Map();
   }
+  const expandedPresets = panel._expandedPresets;
+  const isPresetExpanded = (gid, pname) =>
+    expandedPresets.get(gid)?.has(pname) || false;
+  const setPresetExpanded = (gid, pname, expanded) => {
+    if (expanded) {
+      let set = expandedPresets.get(gid);
+      if (!set) {
+        set = new Set();
+        expandedPresets.set(gid, set);
+      }
+      set.add(pname);
+    } else {
+      const set = expandedPresets.get(gid);
+      if (set) {
+        set.delete(pname);
+        if (!set.size) {
+          expandedPresets.delete(gid);
+        }
+      }
+    }
+  };
 
   if (!groups.length) {
     card.append(
@@ -260,15 +281,10 @@ export function renderVariableGroups(panel, content) {
           );
           panel._expandedGroups.delete(groupId);
           panel._expandedGroups.add(nextGroupId);
-          const nextExpandedPresets = new Set();
-          for (const key of panel._expandedPresets) {
-            if (key.startsWith(`${groupId}:`)) {
-              nextExpandedPresets.add(`${nextGroupId}:${key.slice(groupId.length + 1)}`);
-            } else {
-              nextExpandedPresets.add(key);
-            }
+          if (expandedPresets.has(groupId)) {
+            expandedPresets.set(nextGroupId, expandedPresets.get(groupId));
+            expandedPresets.delete(groupId);
           }
-          panel._expandedPresets = nextExpandedPresets;
           panel._editingGroupId = null;
           panel._saveVariableGroups(
             nextGroups,
@@ -306,11 +322,7 @@ export function renderVariableGroups(panel, content) {
           }
           const nextGroups = groups.filter((_, gi) => gi !== groupIndex);
           panel._expandedGroups.delete(groupId);
-          for (const key of Array.from(panel._expandedPresets)) {
-            if (key.startsWith(`${groupId}:`)) {
-              panel._expandedPresets.delete(key);
-            }
-          }
+          expandedPresets.delete(groupId);
           if (panel._editingGroupId === groupId) {
             panel._editingGroupId = null;
           }
@@ -328,19 +340,14 @@ export function renderVariableGroups(panel, content) {
 
     (group.presets || []).forEach((preset, presetIndex) => {
       const presetDisplayName = preset.name === "" ? "(default)" : preset.name;
-      const presetKey = `${groupId}:${preset.name}`;
       const presetDetails = document.createElement("details");
-      presetDetails.open = panel._expandedPresets.has(presetKey);
+      presetDetails.open = isPresetExpanded(groupId, preset.name);
       presetDetails.style.marginBottom = "8px";
       presetDetails.style.border = "1px solid var(--divider-color)";
       presetDetails.style.borderRadius = "6px";
       presetDetails.style.padding = "6px 10px";
       presetDetails.addEventListener("toggle", () => {
-        if (presetDetails.open) {
-          panel._expandedPresets.add(presetKey);
-        } else {
-          panel._expandedPresets.delete(presetKey);
-        }
+        setPresetExpanded(groupId, preset.name, presetDetails.open);
       });
 
       const presetSummary = document.createElement("summary");
@@ -535,8 +542,8 @@ export function renderVariableGroups(panel, content) {
                 ),
               };
             });
-            panel._expandedPresets.delete(presetKey);
-            panel._expandedPresets.add(`${groupId}:${nextName}`);
+            setPresetExpanded(groupId, preset.name, false);
+            setPresetExpanded(groupId, nextName, true);
             panel._saveVariableGroups(nextGroups, `Preset ${nextName || "(default)"} saved.`);
           },
           panel._loading,
@@ -552,7 +559,7 @@ export function renderVariableGroups(panel, content) {
                 presets: (g.presets || []).filter((_, pi) => pi !== presetIndex),
               };
             });
-            panel._expandedPresets.delete(presetKey);
+            setPresetExpanded(groupId, preset.name, false);
             panel._saveVariableGroups(nextGroups, `Preset ${presetDisplayName} removed.`);
           },
           panel._loading,
@@ -579,7 +586,7 @@ export function renderVariableGroups(panel, content) {
           };
         });
         panel._expandedGroups.add(groupId);
-        panel._expandedPresets.add(`${groupId}:${newName}`);
+        setPresetExpanded(groupId, newName, true);
         panel._saveVariableGroups(nextGroups, `Preset ${newName} added.`);
       },
       panel._loading,

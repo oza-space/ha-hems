@@ -689,7 +689,7 @@ function getRowWarnings(entry, profile) {
       (w.group_id === profile.device_group_id &&
         (!w.preset_name ||
           w.preset_name === "off" ||
-          `${w.group_id}_${w.preset_name}` === profile.profile_id)),
+          w.preset_name === profile.preset_name)),
   );
 }
 

@@ -238,7 +238,12 @@ class TestCheckEntityHealth(unittest.TestCase):
             }
         ]
         dev = _normalize_device_lenient(
-            {"profile_id": "car_1", "device_group_id": "car", "max_power_kw": 9.9},
+            {
+                "profile_id": "car_1",
+                "device_group_id": "car",
+                "preset_name": "1",
+                "max_power_kw": 9.9,
+            },
             0,
             variable_groups=groups,
         )
@@ -246,6 +251,60 @@ class TestCheckEntityHealth(unittest.TestCase):
         self.assertEqual(dev["profile_id"], "car_1")
         self.assertEqual(dev["device_group_id"], "car")
         self.assertEqual(dev["preset_name"], "1")
+
+    def test_normalize_device_infers_missing_preset_name_from_groups(self) -> None:
+        groups = [
+            {
+                "deviceId": "ev",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "6a", "max_power_kw": 1.4, "actions": []},
+                ],
+            },
+            {
+                "deviceId": "ev_charger",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "10a", "max_power_kw": 2.3, "actions": []},
+                ],
+            },
+        ]
+        dev_ev = _normalize_device_lenient(
+            {"profile_id": "ev_6a", "device_group_id": "ev"},
+            0,
+            variable_groups=groups,
+        )
+        self.assertEqual(dev_ev["device_group_id"], "ev")
+        self.assertEqual(dev_ev["preset_name"], "6a")
+
+        dev_ev_charger = _normalize_device_lenient(
+            {"profile_id": "ev_charger_10a"},
+            1,
+            variable_groups=groups,
+        )
+        self.assertEqual(dev_ev_charger["device_group_id"], "ev_charger")
+        self.assertEqual(dev_ev_charger["preset_name"], "10a")
+
+    def test_save_yaml_omits_redundant_preset_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "hems_config.yaml"
+            devices = [
+                {
+                    "profile_id": "car_1",
+                    "device_group_id": "car",
+                    "preset_name": "1",
+                },
+                {
+                    "profile_id": "custom_alias",
+                    "device_group_id": "car",
+                    "preset_name": "2",
+                },
+            ]
+            _save_yaml_sync(path, devices, [])
+            _settings, loaded_devices, _groups, _overrides, warnings = _load_yaml_sync(path)
+            self.assertEqual(warnings, [])
+            self.assertNotIn("preset_name", loaded_devices[0])
+            self.assertEqual(loaded_devices[1].get("preset_name"), "2")
 
 
 class TestDeviceOverrides(unittest.TestCase):
@@ -325,6 +384,7 @@ class TestDeviceOverrides(unittest.TestCase):
             deleted_group_ids={"boiler"},
             deleted_preset_ids=set(),
             renamed_groups={"car": "ev"},
+            renamed_profile_ids={"car_1": "ev_1"},
         )
         self.assertEqual(len(updated), 1)
         self.assertEqual(updated[0]["device_group_id"], "ev")

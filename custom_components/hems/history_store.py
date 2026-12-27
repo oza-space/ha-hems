@@ -357,26 +357,19 @@ class HemsHistoryStore:
             self._schedule_save()
         return changed
 
-    def rename_group_prefixes(self, renamed_groups: Mapping[str, str]) -> bool:
-        """Migrate interval keys when variable device groups are renamed."""
-        if not renamed_groups:
+    def rename_profile_ids(self, renamed_profile_ids: Mapping[str, str]) -> bool:
+        """Migrate interval keys using an exact old->new profile ID mapping."""
+        if not renamed_profile_ids:
             return False
 
         changed = False
         new_intervals: dict[str, list[dict[str, int | None]]] = {}
         for pid, seg_list in self.intervals.items():
-            target_pid = pid
-            for old_id, new_id in renamed_groups.items():
-                if not old_id or not new_id or old_id == new_id:
-                    continue
-                if pid == old_id:
-                    target_pid = new_id
-                    changed = True
-                    break
-                if pid.startswith(f"{old_id}_"):
-                    target_pid = f"{new_id}_{pid[len(old_id) + 1:]}"
-                    changed = True
-                    break
+            target_pid = renamed_profile_ids.get(pid)
+            if target_pid and target_pid != pid:
+                changed = True
+            else:
+                target_pid = pid
             existing = new_intervals.setdefault(target_pid, [])
             existing.extend(seg_list)
 
