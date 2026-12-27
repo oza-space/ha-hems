@@ -3,7 +3,6 @@ export const STATUS_EVENT = `${DOMAIN}_status_updated`;
 export const DAY_SIMULATION_STEP_MS = 1_000;
 
 export const ALGORITHM_FIELDS = [
-  ["importing_power_threshold_kw", "Grid import threshold (kW)", 0],
   ["battery_charging_limit_kw", "Battery charging limit (kW)", 0],
   ["battery_state_threshold_percent", "Battery state threshold (%)", 0, 100],
   ["debit_mean_weight", "Debit smoothing weight", 0, 1],

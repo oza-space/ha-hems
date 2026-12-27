@@ -158,10 +158,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             else get_variable_groups(options)
         )
         self.enabled: bool = bool(self.settings.get("enabled", True))
-        self.dry_run_mode: bool = bool(self.settings.get("dry_run_mode", False))
-        self.actuator: Actuator = (
-            SimulatedActuator() if self.dry_run_mode else HomeAssistantActuator(hass)
-        )
+        self.actuator: Actuator = HomeAssistantActuator(hass)
         self.device_states: dict[str, dict] = {}
         raw_overrides = (
             device_overrides
@@ -380,7 +377,6 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 "enabled": self.enabled,
                 "enabled_profile_ids": self.data.enabled_profile_ids,
                 "enabled_device_power_kw": self.data.enabled_device_power_kw,
-                "dry_run_mode": self.dry_run_mode,
                 "device_states": self.device_states,
                 "sensor_warnings": list(self.sensor_warnings),
                 "instant_values": self.get_instant_values(),
@@ -474,9 +470,6 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
 
     def _reconcile_startup_state(self) -> None:
         """Infer active presets from live HA entity states, retrying unavailable groups."""
-        if self.dry_run_mode:
-            self._pending_reconcile_group_ids = set()
-            return
         if self._pending_reconcile_group_ids is None:
             self._pending_reconcile_group_ids = {
                 get_group_id(group)

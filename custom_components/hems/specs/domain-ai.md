@@ -23,7 +23,6 @@ All numeric fields (except optional `solar_peak_power_kw` and `battery_capacity_
 
 | Field | Default | Constraint |
 | --- | --- | --- |
-| `importing_power_threshold_kw` | `0.1` | `>= 0` |
 | `battery_charging_limit_kw` | `1.5` | `>= 0` |
 | `battery_state_threshold_percent` | `30` | `0..100` |
 | `debit_mean_weight` | `0.07` | `0..1` |
@@ -109,14 +108,9 @@ battery_charging_diff = (
     else input_data.battery_charging_kw - config.battery_charging_limit_kw
 )
 battery_charging_diff = max(battery_charging_diff, 0)
-importing_power_kw = (
-    0.0
-    if input_data.import_from_grid_kw <= config.importing_power_threshold_kw
-    else input_data.import_from_grid_kw
-)
 current_debit_kw = (
     input_data.export_to_grid_kw
-    - importing_power_kw
+    - input_data.import_from_grid_kw
     + battery_charging_diff
     - input_data.battery_discharging_kw
 )
@@ -148,7 +142,7 @@ current_debit_kw = (
 - Slew clamp: `[previous_debit_kw - pid_max_decrease_kw_per_minute * elapsed_minutes, previous_debit_kw + pid_max_increase_kw_per_minute * elapsed_minutes]`.
 - Rounds to `config.debit_precision_digits`. Does **not** apply `_not_below_export`.
 - Deficit persistence tracking:
-  - `update_deficit_state(active_groups, config, now)`: drops inactive groups from `_deficit_since`. If `_last_current_debit_kw < 0`, sets `_deficit_since.setdefault(group_id, now)` for each active group. Else if `_last_current_debit_kw >= config.importing_power_threshold_kw`, clears `_deficit_since`. (Values in `[0, importing_power_threshold_kw)` leave existing timers unchanged.)
+  - `update_deficit_state(active_groups, config, now)`: drops inactive groups from `_deficit_since`. If `_last_current_debit_kw < 0`, sets `_deficit_since.setdefault(group_id, now)` for each active group. Else clears `_deficit_since`.
   - `can_shed_group(group_id, config, now)`: `True` iff group is in `_deficit_since` and `now - since >= timedelta(minutes=config.pid_deficit_persistence_minutes)`.
 
 ## 5. Allocation Algorithm (`engine/engine.py`)

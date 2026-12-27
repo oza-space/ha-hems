@@ -151,7 +151,6 @@ def websocket_get_config(
                 "enabled_profile_ids": coordinator.data.enabled_profile_ids,
                 "enabled_device_power_kw": coordinator.data.enabled_device_power_kw,
                 "enabled": coordinator.enabled,
-                "dry_run_mode": coordinator.dry_run_mode,
                 "device_states": coordinator.device_states,
                 "sensor_warnings": list(coordinator.sensor_warnings),
                 "instant_values": coordinator.get_instant_values(),

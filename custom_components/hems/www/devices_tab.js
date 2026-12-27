@@ -7,14 +7,6 @@ export function renderDevices(panel, content) {
       ),
     );
   }
-  if (panel._entry.dry_run_mode) {
-    content.append(
-      panel._notice(
-        "Dry-run mode is active. No real Home Assistant entities are being controlled; states shown below are simulated.",
-        "success",
-      ),
-    );
-  }
   if (panel._entry.sensor_warnings?.length) {
     content.append(
       panel._notice(

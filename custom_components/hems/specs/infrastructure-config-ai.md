@@ -111,7 +111,6 @@ settings:
     battery_discharging_power: sensor.tpj2bm207x_battery_discharging_power
     state_of_charge: sensor.tpj2bm207x_state_of_charge
   algorithm:
-    importing_power_threshold_kw: 0.1
     battery_charging_limit_kw: 1.5
     battery_state_threshold_percent: 30.0
     battery_charging_upper_percent: 80.0

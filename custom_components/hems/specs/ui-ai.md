@@ -69,7 +69,7 @@ For the underlying group/preset/action schema, validation, and rename semantics,
     - `pid`: `pid_kp`, `pid_ki`, `pid_kd`, `pid_prediction_horizon_minutes`, `pid_integral_limit_kw`, `pid_max_decrease_kw_per_minute`, `pid_max_increase_kw_per_minute`, `pid_deficit_persistence_minutes`.
   - **Sensor entities** (each in its own fieldset with `ha-entity-picker` restricted to `domain: "sensor"`): `import_from_grid_power`, `export_to_grid_power`, `battery_charging_power`, `battery_discharging_power` (each with unit `<select>`: `auto`, `W`, `kW`; `auto` label updates live via `_detectPowerUnit`), and `state_of_charge` (with `state_of_charge_scale`).
   - **Battery:** `battery_charging_limit_kw`, `battery_state_threshold_percent`, `battery_charging_upper_percent`, `battery_charging_lower_percent`, `battery_capacity_kwh` (optional), `battery_charge_safety_coefficient`.
-  - Remaining algorithm fields at top grid: `importing_power_threshold_kw`, `power_fit_tolerance_kw`, `debit_precision_digits` (`0..12`, step `1`).
+  - Remaining algorithm fields at top grid: `power_fit_tolerance_kw`, `debit_precision_digits` (`0..12`, step `1`).
 - Submit converts numeric fields (`null` for blank optional fields) and calls `hems/save_settings`.
 
 ## 6. Simulator Tab (`simulator_tab.js`)

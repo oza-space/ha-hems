@@ -295,9 +295,6 @@ class HemsPanel extends HTMLElement {
           if ("enabled" in event.data) {
             entry.enabled = event.data.enabled;
           }
-          if ("dry_run_mode" in event.data) {
-            entry.dry_run_mode = event.data.dry_run_mode;
-          }
           if ("device_states" in event.data) {
             entry.device_states = event.data.device_states;
           }

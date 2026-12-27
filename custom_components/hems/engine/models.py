@@ -9,7 +9,6 @@ import math
 class AlgorithmConfig:
     """Tunable thresholds and smoothing parameters for solar allocation."""
 
-    importing_power_threshold_kw: float = 0.1
     battery_charging_limit_kw: float = 1.5
     battery_state_threshold_percent: float = 30
     debit_mean_weight: float = 0.07
@@ -34,7 +33,6 @@ class AlgorithmConfig:
     def __post_init__(self) -> None:
         """Reject invalid configuration before it reaches the allocator."""
         numeric_values = (
-            self.importing_power_threshold_kw,
             self.battery_charging_limit_kw,
             self.battery_state_threshold_percent,
             self.debit_mean_weight,
@@ -60,7 +58,6 @@ class AlgorithmConfig:
         ):
             raise ValueError("Algorithm settings must be finite numbers.")
         non_negative = (
-            self.importing_power_threshold_kw,
             self.battery_charging_limit_kw,
             self.power_fit_tolerance_kw,
             self.pid_kp,

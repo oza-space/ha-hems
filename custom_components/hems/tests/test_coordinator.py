@@ -180,7 +180,6 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
     ) -> tuple[HemsCoordinator, FakeHass, FakeActuator, dict]:
         settings = default_settings()
         settings["sensor_unavailable_timeout_seconds"] = timeout_seconds
-        settings["dry_run_mode"] = True
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
         profiles = [{"profile_id": "car_1", "device_group_id": "car"}]
@@ -299,7 +298,6 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         self, *, use_simulated_actuator: bool = False
     ) -> tuple[HemsCoordinator, FakeHass, FakeActuator | SimulatedActuator]:
         settings = default_settings()
-        settings["dry_run_mode"] = True
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
         profiles = [
@@ -496,9 +494,8 @@ class TestCoordinatorManualActuation(unittest.TestCase):
 
 
 class TestCoordinatorStartupReconciliation(unittest.TestCase):
-    def _build_coordinator(self, *, dry_run_mode: bool) -> tuple[HemsCoordinator, FakeHass, FakeActuator]:
+    def _build_coordinator(self) -> tuple[HemsCoordinator, FakeHass, FakeActuator]:
         settings = default_settings()
-        settings["dry_run_mode"] = dry_run_mode
         states = _make_healthy_states(settings)
         states["switch.car"] = FakeState("on")
         hass = FakeHass(states)
@@ -545,7 +542,7 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
     def test_startup_reconciliation_recovers_active_profiles_before_first_tick(
         self,
     ) -> None:
-        coordinator, _hass, actuator = self._build_coordinator(dry_run_mode=False)
+        coordinator, _hass, actuator = self._build_coordinator()
         captured_enabled = []
 
         def _fake_calc(input_data):
@@ -565,30 +562,10 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
         # Because car_1 was recovered as previous, turning it off invokes actuator with prev=["car_1"].
         self.assertEqual(actuator.calls, [([], ["car_1"])])
 
-    def test_startup_reconciliation_skipped_in_dry_run_mode(self) -> None:
-        coordinator, _hass, actuator = self._build_coordinator(dry_run_mode=True)
-        captured_enabled = []
-
-        def _fake_calc(input_data):
-            captured_enabled.append(input_data.enabled_profile_ids)
-            return StateOutput(
-                weighted_debit_kw=0.0,
-                battery_set_for_charging=False,
-                solar_production_time=True,
-                enabled_profile_ids=(),
-            )
-
-        coordinator._engine.calculate = MagicMock(side_effect=_fake_calc)
-
-        asyncio.run(coordinator._async_update_data())
-
-        self.assertEqual(captured_enabled, [()])
-        self.assertEqual(actuator.calls, [([], [])])
-
     def test_startup_reconciliation_waits_for_sensors_to_become_available(
         self,
     ) -> None:
-        coordinator, hass, actuator = self._build_coordinator(dry_run_mode=False)
+        coordinator, hass, actuator = self._build_coordinator()
         soc_entity = coordinator.settings["sensor_entities"]["state_of_charge"]
         hass.states.set(soc_entity, "unavailable")
         hass.states.set("switch.car", "unavailable")
@@ -632,7 +609,6 @@ class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
         settings["sensor_entities"]["solar_production_power"] = "sensor.pv_power"
         settings["power_units"]["solar_production_power"] = "kW"
         settings["sensor_unavailable_timeout_seconds"] = 0.0
-        settings["dry_run_mode"] = True
 
         states = _make_healthy_states(settings)
         states["sensor.pv_power"] = FakeState("unavailable")

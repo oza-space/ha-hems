@@ -112,7 +112,7 @@ class TestSettingsValidation(unittest.TestCase):
             validate_settings(settings)
 
     def test_validate_settings_rejects_invalid_booleans(self) -> None:
-        for key in ("enabled", "dry_run_mode"):
+        for key in ("enabled",):
             settings = default_settings()
             settings[key] = "true"
             with self.assertRaises(SettingsConfigurationError):
