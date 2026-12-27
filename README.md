@@ -22,6 +22,14 @@ The integration allocates priorities and calls each preset's configured Home Ass
 
 Create separate device presets for independent appliances or power modes, and use separate presets for different modes of the same variable-power device.
 
+### Example Device Configurations
+
+![Example device configurations](docs/device-configuration.png)
+
+### Example Preset Configuration
+
+![Example preset configuration](docs/preset-configuration.png)
+
 ## Set Up the Solar Array
 
 Open **Settings** in the **Home Energy Management System** panel and configure:
@@ -34,7 +42,13 @@ Open **Settings** in the **Home Energy Management System** panel and configure:
 - Solar array peak output in kW if forecast-based battery charging should be used.
 - The debit strategy and allocation thresholds.
 
-Select **Save settings** after configuration. The **Simulator** tab can be used to test the setup without controlling real devices.
+Select **Save settings** after configuration.
+
+## Simulation
+
+The **Simulator** tab can be used to test the setup without controlling real devices.
+
+![Full-day simulation replay](docs/simulation.png)
 
 ## Installation
 
