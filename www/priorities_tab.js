@@ -136,7 +136,52 @@ function createIconButton(svgHtml, label, onClick, disabled = false) {
   return btn;
 }
 
-function buildTimelineBarContent(bar, profile, rowWarnings, activeOverrides, enabledIds, history) {
+function buildPresetLabel(profile, rowWarnings, activeOverrides, enabledIds) {
+  const label = document.createElement("div");
+  label.className = "timeline-label";
+
+  const dot = document.createElement("span");
+  dot.className = "status-dot";
+  const name = document.createElement("span");
+  name.className = "preset-name";
+  name.textContent = profile.profile_id;
+  name.title = profile.profile_id;
+
+  const activeOverride = activeOverrides.find((item) =>
+    item.enabled
+      ? item.profile_id === profile.profile_id
+      : item.device_group_id === profile.device_group_id ||
+        item.profile_id === profile.profile_id,
+  );
+  if (activeOverride) {
+    const cls = activeOverride.enabled ? "is-enabled" : "is-override-off";
+    dot.classList.add(cls);
+    name.classList.add(cls);
+  } else if (enabledIds.has(profile.profile_id)) {
+    dot.classList.add("is-enabled");
+    name.classList.add("is-enabled");
+  }
+
+  label.append(dot, name);
+  if (rowWarnings.length > 0) {
+    const warn = document.createElement("span");
+    warn.className = "timeline-warn";
+    warn.textContent = "⚠️";
+    warn.title = rowWarnings.map((w) => w.message).join("\n");
+    label.append(warn);
+  }
+
+  return label;
+}
+
+function buildTimelineBarContent(
+  bar,
+  profile,
+  history,
+  rowWarnings,
+  activeOverrides,
+  enabledIds,
+) {
   bar.replaceChildren();
   const winStart = history.window_start;
   const winEnd = history.window_end;
@@ -169,31 +214,9 @@ function buildTimelineBarContent(bar, profile, rowWarnings, activeOverrides, ena
     totalActiveSec += appendSegment(interval.start, end, "timeline-interval-on");
   }
 
-  const label = document.createElement("span");
-  label.className = "timeline-label";
-  const activeOverride = activeOverrides.find((item) =>
-    item.enabled
-      ? item.profile_id === profile.profile_id
-      : item.device_group_id === profile.device_group_id ||
-        item.profile_id === profile.profile_id,
-  );
-  if (activeOverride) {
-    label.classList.add(activeOverride.enabled ? "is-enabled" : "is-override-off");
-  } else if (enabledIds.has(profile.profile_id)) {
-    label.classList.add("is-enabled");
-  }
-  label.textContent = profile.profile_id;
-
-  if (rowWarnings.length > 0) {
-    const warn = document.createElement("span");
-    warn.className = "timeline-warn";
-    warn.textContent = "⚠️";
-    warn.title = rowWarnings.map((w) => w.message).join("\n");
-    label.append(warn);
-  }
-
-  bar.append(label);
+  bar.append(buildPresetLabel(profile, rowWarnings, activeOverrides, enabledIds));
   bar.title = `Active: ${formatDurationSeconds(totalActiveSec)} in last 24h`;
+  return totalActiveSec;
 }
 
 function renderTimeAxis(axisEl, windowStart, windowEnd) {
@@ -718,10 +741,10 @@ export function updatePrioritiesLive(panel) {
     buildTimelineBarContent(
       bar,
       profile,
+      history,
       getRowWarnings(panel._entry, profile),
       activeOverrides,
       enabledIds,
-      history,
     );
   });
 
@@ -784,7 +807,7 @@ export function renderPriorities(panel, content) {
   table.className = "priorities-table";
   table.innerHTML = `
     <thead><tr>
-      <th>Preset / 24h Activity</th>
+      <th class="col-timeline">Preset / 24h Activity</th>
       <th class="col-actions">Actions</th>
     </tr></thead>`;
   const body = document.createElement("tbody");
@@ -810,7 +833,10 @@ export function renderPriorities(panel, content) {
     const emptyCell = document.createElement("td");
     emptyCell.colSpan = 2;
     emptyCell.className = "muted";
-    emptyCell.textContent = "No presets in the priority list yet.";
+    emptyCell.textContent =
+      availablePresets.length === 0
+        ? "No devices configured yet. Add a device in the Devices tab."
+        : "No presets in the priority list yet.";
     emptyRow.append(emptyCell);
     body.append(emptyRow);
   }
@@ -819,16 +845,17 @@ export function renderPriorities(panel, content) {
     const row = document.createElement("tr");
 
     const timelineCell = document.createElement("td");
+    timelineCell.className = "col-timeline";
     const bar = document.createElement("div");
     bar.className = "timeline-bar";
     bar.dataset.profileId = profile.profile_id;
     buildTimelineBarContent(
       bar,
       profile,
+      history,
       getRowWarnings(panel._entry, profile),
       activeOverrides,
       enabledIds,
-      history,
     );
     timelineCell.append(bar);
     row.append(timelineCell);
@@ -957,9 +984,7 @@ export function renderPriorities(panel, content) {
   const usedIds = new Set(devices.map((d) => d.profile_id));
   const addablePresets = availablePresets.filter((id) => !usedIds.has(id));
   const addBar = document.createElement("div");
-  addBar.className = "actions";
-  addBar.style.marginTop = "12px";
-  addBar.style.flexWrap = "wrap";
+  addBar.className = "actions priorities-add-bar";
   const addSelect = document.createElement("select");
   addSelect.setAttribute("aria-label", "Preset to add");
   for (const optionId of addablePresets) {
@@ -991,7 +1016,10 @@ export function renderPriorities(panel, content) {
   if (addablePresets.length === 0) {
     const hint = document.createElement("span");
     hint.className = "muted";
-    hint.textContent = "All presets are already in the priority list.";
+    hint.textContent =
+      availablePresets.length === 0
+        ? "Add a device in the Devices tab first."
+        : "All presets are already in the priority list.";
     addBar.append(hint);
   }
   tableCard.append(addBar);
