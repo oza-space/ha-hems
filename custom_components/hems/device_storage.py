@@ -22,7 +22,7 @@ from .device_config import (
     VariableDeviceGroup,
     filter_valid_device_overrides,
     get_group_id,
-    parse_group_profile_id,
+    parse_preset_id,
 )
 from .settings import SettingsConfigurationError, get_settings, validate_settings
 
@@ -213,7 +213,7 @@ def _normalize_device_lenient(
         group_id = raw_group_id.strip()
     else:
         parsed = (
-            parse_group_profile_id(profile_id, variable_groups)
+            parse_preset_id(profile_id, variable_groups)
             if variable_groups
             else None
         )
@@ -511,7 +511,7 @@ def check_entity_health(
     for profile in devices:
         profile_id = str(profile.get("profile_id") or "")
         if variable_groups:
-            parsed = parse_group_profile_id(profile_id, variable_groups)
+            parsed = parse_preset_id(profile_id, variable_groups)
             if parsed is None:
                 warnings.append(
                     {
