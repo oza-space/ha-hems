@@ -2,7 +2,7 @@
   "domain": "hems",
   "name": "Home Energy Management System",
   "codeowners": [
-    "@OZA"
+    "@oza-space"
   ],
   "config_flow": true,
   "dependencies": [
