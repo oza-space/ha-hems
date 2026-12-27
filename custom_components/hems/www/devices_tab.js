@@ -467,10 +467,20 @@ export function renderVariableGroups(panel, content) {
           actionObj.data && Object.keys(actionObj.data).length
             ? JSON.stringify(actionObj.data)
             : "";
+        const dataError = document.createElement("p");
+        dataError.className = "error";
+        dataError.style.margin = "0";
+        dataError.style.color = "var(--error-color, #db4437)";
+        dataError.style.fontSize = "0.85em";
+        dataError.hidden = true;
+        dataInput.addEventListener("input", () => {
+          dataError.hidden = true;
+          dataError.textContent = "";
+        });
         dataLabel.append(dataInput);
-        row.append(dataLabel);
+        row.append(dataLabel, dataError);
 
-        const rowEntry = { row, serviceSelect, entityPicker, dataInput };
+        const rowEntry = { row, serviceSelect, entityPicker, dataInput, dataError };
         actionRows.push(rowEntry);
 
         const removeActionBtn = panel._button("Remove action", () => {
@@ -499,6 +509,8 @@ export function renderVariableGroups(panel, content) {
           () => {
             const nextActions = [];
             for (const entry of actionRows) {
+              entry.dataError.hidden = true;
+              entry.dataError.textContent = "";
               const actionName = (entry.serviceSelect.value || "").trim();
               if (!actionName) continue;
               const actionObj = {
@@ -510,14 +522,16 @@ export function renderVariableGroups(panel, content) {
                 try {
                   const parsed = JSON.parse(rawData);
                   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                    panel._error = `Action data for ${actionName} must be a JSON object.`;
-                    panel._render();
+                    entry.dataError.textContent = `Action data for ${actionName} must be a JSON object.`;
+                    entry.dataError.hidden = false;
+                    entry.dataInput.focus();
                     return;
                   }
                   actionObj.data = parsed;
                 } catch {
-                  panel._error = `Invalid JSON in action data for ${actionName}.`;
-                  panel._render();
+                  entry.dataError.textContent = `Invalid JSON in action data for ${actionName}.`;
+                  entry.dataError.hidden = false;
+                  entry.dataInput.focus();
                   return;
                 }
               }

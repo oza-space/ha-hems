@@ -380,16 +380,8 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         self,
     ) -> None:
         coordinator, hass, actuator = self._build_multi_group_coordinator()
-        override = [
-            {
-                "device_group_id": "car",
-                "enabled": True,
-                "profile_id": "car_2",
-                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-            }
-        ]
 
-        asyncio.run(coordinator.async_apply_manual_override("car_2", True, override))
+        saved = asyncio.run(coordinator.async_apply_manual_override("car_2", True, 1))
 
         self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on", "car_2"])
         self.assertAlmostEqual(coordinator.data.enabled_device_power_kw, 5.6)
@@ -399,6 +391,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         self.assertTrue(coordinator.device_states["car_2"]["enabled"])
         self.assertEqual(len(coordinator.device_overrides), 1)
         self.assertEqual(coordinator.device_overrides[0]["profile_id"], "car_2")
+        self.assertEqual(saved, coordinator.device_overrides)
         self.assertEqual(hass.bus.events[-1][0], STATUS_UPDATE_EVENT)
         self.assertEqual(
             hass.bus.events[-1][1]["enabled_profile_ids"], ["heater_on", "car_2"]
@@ -413,13 +406,13 @@ class TestCoordinatorManualActuation(unittest.TestCase):
         coordinator, _hass, actuator = self._build_multi_group_coordinator()
 
         # car_1 is active; disabling via car_2 should pass car_1 as previous.
-        asyncio.run(coordinator.async_apply_manual_override("car_2", False, []))
+        asyncio.run(coordinator.async_apply_manual_override("car_2", False, 1))
         self.assertEqual(actuator.calls, [([], ["car_1"])])
         self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on"])
         self.assertAlmostEqual(coordinator.data.enabled_device_power_kw, 2.0)
 
         # No preset in car is active; disabling via car_1 falls back to ["car_1"].
-        asyncio.run(coordinator.async_apply_manual_override("car_1", False, []))
+        asyncio.run(coordinator.async_apply_manual_override("car_1", False, 1))
         self.assertEqual(actuator.calls[-1], ([], ["car_1"]))
         self.assertEqual(coordinator.data.enabled_profile_ids, ["heater_on"])
 
@@ -428,7 +421,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
     ) -> None:
         coordinator, _hass, _actuator = self._build_multi_group_coordinator()
 
-        asyncio.run(coordinator.async_apply_manual_override("car_1", True, []))
+        asyncio.run(coordinator.async_apply_manual_override("car_1", True, 1))
 
         self.assertIn("heater_on", coordinator.device_states)
         self.assertTrue(coordinator.device_states["heater_on"]["enabled"])
@@ -441,24 +434,32 @@ class TestCoordinatorManualActuation(unittest.TestCase):
     ) -> None:
         coordinator, _hass, actuator = self._build_multi_group_coordinator()
         existing_overrides = list(coordinator.device_overrides)
-        new_override = [
-            {
-                "device_group_id": "car",
-                "enabled": True,
-                "profile_id": "car_1",
-                "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-            }
-        ]
 
         with self.assertRaises(DeviceConfigurationError):
             asyncio.run(
-                coordinator.async_apply_manual_override(
-                    "missing_1", True, new_override
-                )
+                coordinator.async_apply_manual_override("missing_1", True, 1)
             )
 
         self.assertEqual(actuator.calls, [])
         self.assertEqual(coordinator.device_overrides, existing_overrides)
+
+    def test_concurrent_manual_overrides_preserve_both_groups(self) -> None:
+        coordinator, _hass, _actuator = self._build_multi_group_coordinator()
+
+        async def _run() -> None:
+            await asyncio.gather(
+                coordinator.async_apply_manual_override("heater_on", False, 1),
+                coordinator.async_apply_manual_override("car_2", True, 1),
+            )
+
+        asyncio.run(_run())
+        overrides_by_group = {
+            o["device_group_id"]: o for o in coordinator.device_overrides
+        }
+        self.assertEqual(set(overrides_by_group), {"heater", "car"})
+        self.assertFalse(overrides_by_group["heater"]["enabled"])
+        self.assertTrue(overrides_by_group["car"]["enabled"])
+        self.assertEqual(overrides_by_group["car"]["profile_id"], "car_2")
 
     def test_update_lock_serializes_update_data_and_manual_action(self) -> None:
         coordinator, _hass, _actuator = self._build_multi_group_coordinator()
@@ -510,7 +511,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
             task_update = asyncio.create_task(coordinator._async_update_data())
             await gated.first_entered.wait()
             task_manual = asyncio.create_task(
-                coordinator.async_apply_manual_override("car_1", False, [])
+                coordinator.async_apply_manual_override("car_1", False, 1)
             )
             await asyncio.sleep(0.01)
             gated.release.set()

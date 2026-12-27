@@ -203,6 +203,33 @@ class TestLenientNormalization(unittest.TestCase):
         self.assertEqual(len(normalized["presets"]), 1)
         self.assertEqual(normalized["presets"][0]["name"], "off")
 
+    def test_normalize_group_lenient_rejects_bool_and_non_finite_power(self) -> None:
+        normalized = _normalize_group_lenient(
+            {
+                "deviceId": "car",
+                "presets": [
+                    {"name": "off", "actions": []},
+                    {"name": "bool_val", "max_power_kw": True, "actions": []},
+                    {"name": "nan_val", "max_power_kw": float("nan"), "actions": []},
+                    {"name": "inf_val", "max_power_kw": float("inf"), "actions": []},
+                    {"name": "neg_val", "max_power_kw": -2.5, "actions": []},
+                    {"name": "ok_val", "max_power_kw": 3.5, "actions": []},
+                ],
+            },
+            0,
+        )
+        powers = {p["name"]: p["max_power_kw"] for p in normalized["presets"][1:]}
+        self.assertEqual(
+            powers,
+            {
+                "bool_val": 0.0,
+                "nan_val": 0.0,
+                "inf_val": 0.0,
+                "neg_val": 0.0,
+                "ok_val": 3.5,
+            },
+        )
+
 
 class TestCheckEntityHealth(unittest.TestCase):
     def test_reports_missing_entity_and_invalid_off_preset(self) -> None:

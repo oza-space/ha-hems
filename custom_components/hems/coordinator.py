@@ -38,6 +38,7 @@ from .device_config import (
     get_device_profiles,
     get_group_id,
     get_variable_groups,
+    set_device_override,
 )
 from .history_store import HemsHistoryStore
 from .settings import (
@@ -453,16 +454,20 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         self,
         profile_id: str,
         enabled: bool,
-        overrides: list[DeviceOverride],
-    ) -> None:
-        """Update overrides and immediately actuate the target group under the update lock."""
+        hours: object,
+    ) -> list[DeviceOverride]:
+        """Compute and apply a manual override for a group under the update lock."""
         async with self._update_lock:
-            if not any(p["profile_id"] == profile_id for p in self.profiles):
-                raise DeviceConfigurationError(
-                    f"Profile '{profile_id}' not found."
-                )
-            self.update_overrides(overrides)
+            updated_overrides = set_device_override(
+                self.device_overrides,
+                self.profiles,
+                profile_id,
+                enabled,
+                hours,
+            )
+            self.update_overrides(updated_overrides)
             await self._apply_group_action_unlocked(profile_id, enabled)
+            return list(self.device_overrides)
 
     def _reconcile_startup_state(self) -> None:
         """Infer active presets from live HA entity states, retrying unavailable groups."""
