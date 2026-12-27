@@ -99,8 +99,8 @@ settings:
     battery_discharging_power: auto
   sensor_unavailable_timeout_seconds: 300.0
   dry_run_mode: false
-  latitude: 50.0                   # null or float (-90..90)
-  longitude: 0.0                   # null or float (-180..180)
+  latitude: 55.6761                # null or float (-90..90) — Copenhagen default
+  longitude: 12.5683               # null or float (-180..180) — Copenhagen default
   panel_tilt_degrees: 32.0
   sensor_entities:
     import_from_grid_power: sensor.inverter_import_from_grid_power
