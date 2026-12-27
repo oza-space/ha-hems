@@ -1,3 +1,5 @@
+import { DEFAULT_OVERRIDE_DURATION_HOURS } from "./constants.js";
+
 const WINDOW_SECONDS = 86400;
 const GAP_BREAK_SECONDS = 180;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -919,7 +921,8 @@ export function renderPriorities(panel, content) {
         durationSelect.append(opt);
       }
       durationSelect.value =
-        panel._overrideDurations[profile.profile_id] ?? "30";
+        panel._overrideDurations[profile.profile_id] ??
+        String(DEFAULT_OVERRIDE_DURATION_HOURS * 60);
       durationSelect.disabled = panel._loading;
       durationSelect.addEventListener("change", () => {
         panel._overrideDurations[profile.profile_id] = durationSelect.value;

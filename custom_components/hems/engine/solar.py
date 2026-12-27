@@ -1,6 +1,6 @@
 """Solar position and panel-facing direct-beam factor."""
 
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 import math
 
 
@@ -48,6 +48,31 @@ def panel_direct_sun_factor(
         * math.cos(azimuth_difference)
     )
     return max(0.0, min(1.0, factor))
+
+
+def is_before_sunset_cutoff(
+    latitude: float,
+    longitude: float,
+    at: datetime,
+    hours_before_sunset: float,
+) -> bool:
+    """Return True when the sun is up and at least hours_before_sunset before sunset."""
+    current = at.astimezone(UTC)
+    if solar_elevation_degrees(latitude, longitude, current) <= 0:
+        return False
+    if hours_before_sunset <= 0:
+        return True
+
+    target = current + timedelta(hours=hours_before_sunset)
+    step = timedelta(minutes=30)
+    check_time = min(current + step, target)
+    while check_time <= target:
+        if solar_elevation_degrees(latitude, longitude, check_time) <= 0:
+            return False
+        if check_time == target:
+            break
+        check_time = min(check_time + step, target)
+    return True
 
 
 def solar_elevation_degrees(

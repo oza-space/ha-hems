@@ -181,14 +181,6 @@ def simulate_day(
 
         if solar_production_kw >= load_kw:
             surplus_kw = solar_production_kw - load_kw
-            charge_limit_kw = (
-                MAX_BATTERY_CHARGING_KW
-                if battery_set_for_charging
-                else min(
-                    MAX_BATTERY_CHARGING_KW,
-                    algorithm_config.battery_charging_limit_kw,
-                )
-            )
             remaining_capacity_kw = (
                 (100 - state_of_charge)
                 * battery_capacity_kwh
@@ -196,7 +188,7 @@ def simulate_day(
                 * 60
             )
             battery_charging_kw = min(
-                surplus_kw, charge_limit_kw, remaining_capacity_kw
+                surplus_kw, MAX_BATTERY_CHARGING_KW, remaining_capacity_kw
             )
             battery_discharging_kw = 0.0
             export_to_grid_kw = surplus_kw - battery_charging_kw

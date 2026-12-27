@@ -5,21 +5,21 @@ from datetime import datetime
 import math
 
 
+DEBIT_PRECISION_DIGITS = 3
+BATTERY_CHARGE_SAFETY_COEFFICIENT = 2
+
+
 @dataclass(frozen=True, slots=True)
 class AlgorithmConfig:
     """Tunable thresholds and smoothing parameters for solar allocation."""
 
-    battery_charging_limit_kw: float = 1.5
-    battery_state_threshold_percent: float = 30
     debit_mean_weight: float = 0.07
     battery_charging_upper_percent: float = 80
     battery_charging_lower_percent: float = 60
-    minimum_panel_production_percent: float = 30
+    cutOffTimeBeforeSunset: float = 2.0
     solar_peak_power_kw: float | None = None
     battery_capacity_kwh: float | None = None
-    battery_charge_safety_coefficient: float = 2
     power_fit_tolerance_kw: float = 0.01
-    debit_precision_digits: int = 3
     debit_strategy: str = "pid"
     pid_kp: float = 0.07
     pid_ki: float = 0.002
@@ -33,13 +33,10 @@ class AlgorithmConfig:
     def __post_init__(self) -> None:
         """Reject invalid configuration before it reaches the allocator."""
         numeric_values = (
-            self.battery_charging_limit_kw,
-            self.battery_state_threshold_percent,
             self.debit_mean_weight,
             self.battery_charging_upper_percent,
             self.battery_charging_lower_percent,
-            self.minimum_panel_production_percent,
-            self.battery_charge_safety_coefficient,
+            self.cutOffTimeBeforeSunset,
             self.power_fit_tolerance_kw,
             self.pid_kp,
             self.pid_ki,
@@ -58,7 +55,6 @@ class AlgorithmConfig:
         ):
             raise ValueError("Algorithm settings must be finite numbers.")
         non_negative = (
-            self.battery_charging_limit_kw,
             self.power_fit_tolerance_kw,
             self.pid_kp,
             self.pid_ki,
@@ -77,14 +73,12 @@ class AlgorithmConfig:
             raise ValueError("Debit mean weight must be between 0 and 1.")
         if self.debit_strategy not in ("weighted", "pid"):
             raise ValueError("Debit strategy must be 'weighted' or 'pid'.")
-        if not 0 <= self.battery_state_threshold_percent <= 100:
-            raise ValueError("Battery state threshold must be between 0 and 100.")
         if not 0 <= self.battery_charging_lower_percent <= 100:
             raise ValueError("Lower charging threshold must be between 0 and 100.")
         if not 0 <= self.battery_charging_upper_percent <= 100:
             raise ValueError("Upper charging threshold must be between 0 and 100.")
-        if not 0 <= self.minimum_panel_production_percent <= 100:
-            raise ValueError("Panel production threshold must be between 0 and 100.")
+        if not 0 <= self.cutOffTimeBeforeSunset <= 24:
+            raise ValueError("Cut-off time before sunset must be between 0 and 24 hours.")
         for value, label in (
             (self.solar_peak_power_kw, "Solar peak power"),
             (self.battery_capacity_kwh, "Battery capacity"),
@@ -96,18 +90,10 @@ class AlgorithmConfig:
                 or value <= 0
             ):
                 raise ValueError(f"{label} must be a finite positive number.")
-        if self.battery_charge_safety_coefficient < 1:
-            raise ValueError("Battery charge safety coefficient must be at least 1.")
         if self.battery_charging_lower_percent > self.battery_charging_upper_percent:
             raise ValueError(
                 "Lower charging threshold cannot exceed the upper threshold."
             )
-        if (
-            isinstance(self.debit_precision_digits, bool)
-            or not isinstance(self.debit_precision_digits, int)
-            or not 0 <= self.debit_precision_digits <= 12
-        ):
-            raise ValueError("Debit precision must be a whole number from 0 to 12.")
 
 
 @dataclass(frozen=True, slots=True)

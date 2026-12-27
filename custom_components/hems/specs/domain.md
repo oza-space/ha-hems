@@ -9,7 +9,7 @@ The HEMS domain engine decides which managed consumer device profiles should be 
 - **Device Profile** — A prioritized consumer mode with a `profile_id`, a `device_group_id`, and a `max_power_kw` requirement. Multiple profiles can share a group (for example, EV charging steps), and at most one profile per group is active at a time.
 - **Priority Order** — Profiles are ordered from highest priority (first) to lowest priority (last). Higher-priority profiles are enabled first and lower-priority ones are shed first.
 - **Device Override** — A temporary manual pin for a device group (forced on to a specific profile or forced off) until an expiry timestamp.
-- **Solar Window** — Determined from location, panel tilt, and current time. Outside the configured minimum direct-sun threshold, the battery stays in charging mode.
+- **Solar Window** — Determined from location and current time. Within the configured hours before sunset (or after sunset), the battery stays in charging mode.
 - **Battery Charging Mode** — Uses upper and lower state-of-charge hysteresis so the battery charges first when low and releases surplus for devices once charged.
 - **Remaining Solar Forecast** — Optional clear-sky energy estimate for the rest of the day. If solar peak power and battery capacity are both configured and the forecast cannot refill the battery with the safety margin, the engine protects the battery by staying in charging mode and shedding one profile at time to maintain charging.
 

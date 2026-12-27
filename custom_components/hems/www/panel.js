@@ -4,6 +4,7 @@ import {
   PANEL_STYLES,
   STATUS_EVENT,
 } from "./constants.js";
+import { renderAdvancedSettings } from "./advanced_settings_tab.js";
 import { renderDevices } from "./devices_tab.js";
 import {
   renderPriorities,
@@ -342,6 +343,7 @@ class HemsPanel extends HTMLElement {
           <button type="button" id="priorities-tab">Priorities</button>
           <button type="button" id="devices-tab">Devices</button>
           <button type="button" id="advanced-tab">Settings</button>
+          <button type="button" id="advanced-settings-tab">Advanced Settings</button>
           <button type="button" id="dry-run-tab">Simulator</button>
         </nav>
         <div id="notice"></div>
@@ -380,10 +382,15 @@ class HemsPanel extends HTMLElement {
     const devicesTab = root.querySelector("#devices-tab");
     const dryRunTab = root.querySelector("#dry-run-tab");
     const advancedTab = root.querySelector("#advanced-tab");
+    const advancedSettingsTab = root.querySelector("#advanced-settings-tab");
     prioritiesTab.classList.toggle("active", this._activeTab === "priorities");
     devicesTab.classList.toggle("active", this._activeTab === "devices");
     dryRunTab.classList.toggle("active", this._activeTab === "dry-run");
     advancedTab.classList.toggle("active", this._activeTab === "advanced");
+    advancedSettingsTab.classList.toggle(
+      "active",
+      this._activeTab === "advanced-settings",
+    );
     prioritiesTab.addEventListener("click", () => {
       this._stopDaySimulationPlayback();
       this._activeTab = "priorities";
@@ -408,6 +415,12 @@ class HemsPanel extends HTMLElement {
       window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
       this._render();
     });
+    advancedSettingsTab.addEventListener("click", () => {
+      this._stopDaySimulationPlayback();
+      this._activeTab = "advanced-settings";
+      window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
+      this._render();
+    });
 
     const content = root.querySelector("#content");
     if (!this._entry) {
@@ -422,6 +435,8 @@ class HemsPanel extends HTMLElement {
 
     if (this._activeTab === "advanced") {
       content.append(renderSettings(this));
+    } else if (this._activeTab === "advanced-settings") {
+      content.append(renderAdvancedSettings(this));
     } else if (this._activeTab === "dry-run") {
       renderDryRun(this, content);
     } else if (this._activeTab === "devices") {

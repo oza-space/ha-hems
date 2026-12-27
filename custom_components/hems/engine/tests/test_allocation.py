@@ -44,7 +44,7 @@ class AllocationTests(unittest.TestCase):
                 DeviceProfile("car19", "car", 9.05),
                 DeviceProfile("boiler", "boiler", boiler_power_kw),
             ],
-            config=AlgorithmConfig(minimum_panel_production_percent=0),
+            config=AlgorithmConfig(cutOffTimeBeforeSunset=0),
         )
 
     def test_other_device_is_enabled_before_upgrading_variable_mode(
@@ -84,7 +84,7 @@ class AllocationTests(unittest.TestCase):
                 DeviceProfile("pump", "pump", 1.5),
                 DeviceProfile("car", "car", 2.0),
             ],
-            config=AlgorithmConfig(minimum_panel_production_percent=0),
+            config=AlgorithmConfig(cutOffTimeBeforeSunset=0),
         )
 
         result = engine.calculate(
@@ -104,7 +104,7 @@ class AllocationTests(unittest.TestCase):
             ],
             config=AlgorithmConfig(
                 debit_strategy="pid",
-                minimum_panel_production_percent=0,
+                cutOffTimeBeforeSunset=0,
             ),
         )
 
@@ -121,7 +121,7 @@ class AllocationTests(unittest.TestCase):
                 DeviceProfile("car2", "car", 1.4),
                 DeviceProfile("car3", "car", 2.5),
             ],
-            config=AlgorithmConfig(minimum_panel_production_percent=0),
+            config=AlgorithmConfig(cutOffTimeBeforeSunset=0),
         )
 
         result = engine.calculate(

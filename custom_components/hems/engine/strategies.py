@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from .models import AlgorithmConfig, StateInput
+from .models import AlgorithmConfig, DEBIT_PRECISION_DIGITS, StateInput
 
 
 class DebitStrategy(Protocol):
@@ -44,7 +44,7 @@ def calculate_current_debit_kw(
     battery_charging_diff = (
         input_data.battery_charging_kw
         if not battery_set_for_charging
-        else input_data.battery_charging_kw - config.battery_charging_limit_kw
+        else 0
     )
     battery_charging_diff = max(battery_charging_diff, 0)
     return (
@@ -84,9 +84,7 @@ class WeightedDebitStrategy:
         weighted_debit_kw = previous_debit_kw + delta
         if previous_debit_kw < 0 and weighted_debit_kw > 0:
             weighted_debit_kw = 0
-        weighted_debit_kw = round(
-            weighted_debit_kw, config.debit_precision_digits
-        )
+        weighted_debit_kw = round(weighted_debit_kw, DEBIT_PRECISION_DIGITS)
         return _not_below_export(weighted_debit_kw, input_data)
 
     def update_deficit_state(
@@ -186,7 +184,7 @@ class PIDControllerStrategy:
         self._previous_error = error
         self._previous_measurement_kw = current_debit_kw
         self._last_updated = input_data.now
-        return round(proposed_debit_kw, config.debit_precision_digits)
+        return round(proposed_debit_kw, DEBIT_PRECISION_DIGITS)
 
     def update_deficit_state(
         self,

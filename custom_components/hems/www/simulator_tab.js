@@ -145,14 +145,14 @@ export function initialDryRunInputs(panel) {
   const now = new Date();
   const settings = panel._entry.settings;
   const states = panel._hass.states || {};
-  const socValue = Number(
-    states[settings.sensor_entities.state_of_charge]?.state,
-  );
+  const socState = states[settings.sensor_entities.state_of_charge];
+  const socValue = Number(socState?.state);
+  const socUnit = typeof socState?.attributes?.unit_of_measurement === "string"
+    ? socState.attributes.unit_of_measurement.trim()
+    : "";
+  const socScale = socUnit === "%" ? 1 : (socValue > 0 && socValue <= 1 ? 100 : 1);
   const soc = Number.isFinite(socValue)
-    ? Math.min(
-        100,
-        Math.max(0, socValue * settings.state_of_charge_scale),
-      )
+    ? Math.min(100, Math.max(0, socValue * socScale))
     : 50;
   return {
     extra_load_kw: 0,

@@ -1,12 +1,14 @@
 import {
+  ADVANCED_SETTINGS_FIELDS,
   ALGORITHM_FIELDS,
+  BATTERY_ENTITY_KEYS,
   BATTERY_FIELDS,
-  DEBIT_STRATEGIES,
   DEBIT_STRATEGY_FIELDS,
   ENTITY_FIELDS,
   LOCATION_FIELDS,
   POWER_SENSOR_KEYS,
   POWER_UNITS,
+  SETTINGS_DESCRIPTIONS,
 } from "./constants.js";
 
 export function renderSettings(panel) {
@@ -15,7 +17,7 @@ export function renderSettings(panel) {
   const form = document.createElement("form");
   form.className = "card settings-section";
   form.innerHTML = `
-    <h2>ADVANCED SETTINGS</h2>
+    <h2>SETTINGS</h2>
     <div class="settings-grid" id="settings-fields"></div>
     <div class="form-actions">
       <button class="primary" type="submit" ${panel._loading ? "disabled" : ""}>Save settings</button>
@@ -34,6 +36,12 @@ export function renderSettings(panel) {
     input.required = options.required !== false;
     input.disabled = panel._loading;
     label.append(input);
+    if (options.description) {
+      const descEl = document.createElement("p");
+      descEl.className = "field-description";
+      descEl.textContent = options.description;
+      label.append(descEl);
+    }
     (options.container ?? fields).append(label);
     return { label, input };
   };
@@ -49,60 +57,51 @@ export function renderSettings(panel) {
     return { group, fields: groupFields };
   };
 
-  addInput(
-    "override_duration_hours",
-    "Default manual override duration (hours)",
-    settings.override_duration_hours,
-    { min: 0 },
-  );
-  addInput(
-    "sensor_unavailable_timeout_seconds",
-    "Sensor unavailable timeout before shedding all devices (seconds)",
-    settings.sensor_unavailable_timeout_seconds ?? 300,
-    { min: 0, step: "1" },
-  );
   const locationGroup = createSettingsGroup("Location and panel tilt");
   addInput(
     "latitude",
     "Latitude currently used (change to override)",
     settings.latitude ?? panel._entry.effective_coordinates.latitude,
-    { min: -90, max: 90, required: false, container: locationGroup.fields },
+    {
+      min: -90,
+      max: 90,
+      required: false,
+      description: SETTINGS_DESCRIPTIONS.latitude,
+      container: locationGroup.fields,
+    },
   );
   addInput(
     "longitude",
     "Longitude currently used (change to override)",
     settings.longitude ?? panel._entry.effective_coordinates.longitude,
-    { min: -180, max: 180, required: false, container: locationGroup.fields },
+    {
+      min: -180,
+      max: 180,
+      required: false,
+      description: SETTINGS_DESCRIPTIONS.longitude,
+      container: locationGroup.fields,
+    },
   );
   addInput(
     "panel_tilt_degrees",
     "Panel tilt from horizontal (degrees)",
     settings.panel_tilt_degrees,
-    { min: 0, max: 90, container: locationGroup.fields },
+    {
+      min: 0,
+      max: 90,
+      description: SETTINGS_DESCRIPTIONS.panel_tilt_degrees,
+      container: locationGroup.fields,
+    },
   );
   fields.append(locationGroup.group);
 
-  const debitStrategyGroup = createSettingsGroup("Debit control strategy");
-  const strategyLabel = document.createElement("label");
-  strategyLabel.textContent = "Debit control strategy";
-  const strategySelect = document.createElement("select");
-  strategySelect.name = "algorithm.debit_strategy";
-  strategySelect.disabled = panel._loading;
-  for (const [value, labelText] of DEBIT_STRATEGIES) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = labelText;
-    strategySelect.append(option);
-  }
-  strategySelect.value = settings.algorithm.debit_strategy;
-  strategyLabel.append(strategySelect);
-  debitStrategyGroup.fields.append(strategyLabel);
-  fields.append(debitStrategyGroup.group);
-
+  const batteryGroup = createSettingsGroup("Battery");
   const entityPickers = new Map();
   const powerUnitSelects = new Map();
   for (const [key, labelText, domain, required = true] of ENTITY_FIELDS) {
-    const sensorGroup = createSettingsGroup(labelText);
+    const isBatteryEntity = BATTERY_ENTITY_KEYS.has(key);
+    const sensorGroup = isBatteryEntity ? null : createSettingsGroup(labelText);
+    const container = isBatteryEntity ? batteryGroup.fields : sensorGroup.fields;
     const label = document.createElement("label");
     label.textContent = labelText;
     const picker = document.createElement("ha-entity-picker");
@@ -118,16 +117,15 @@ export function renderSettings(panel) {
     });
     entityPickers.set(key, picker);
     label.append(picker);
-    sensorGroup.fields.append(label);
+    if (SETTINGS_DESCRIPTIONS[key]) {
+      const descEl = document.createElement("p");
+      descEl.className = "field-description";
+      descEl.textContent = SETTINGS_DESCRIPTIONS[key];
+      label.append(descEl);
+    }
+    container.append(label);
 
-    if (key === "state_of_charge") {
-      addInput(
-        "state_of_charge_scale",
-        "Battery state-of-charge sensor scale",
-        settings.state_of_charge_scale,
-        { min: 0, container: sensorGroup.fields },
-      );
-    } else {
+    if (key !== "state_of_charge") {
       const unitLabel = document.createElement("label");
       unitLabel.textContent = "Unit";
       const unitSelect = document.createElement("select");
@@ -154,57 +152,48 @@ export function renderSettings(panel) {
       unitSelect.value = settings.power_units[key] || "auto";
       powerUnitSelects.set(key, unitSelect);
       unitLabel.append(unitSelect);
-      sensorGroup.fields.append(unitLabel);
+      const unitDescEl = document.createElement("p");
+      unitDescEl.className = "field-description";
+      unitDescEl.textContent = SETTINGS_DESCRIPTIONS.power_unit;
+      unitLabel.append(unitDescEl);
+      container.append(unitLabel);
     }
 
-    fields.append(sensorGroup.group);
+    if (sensorGroup) {
+      fields.append(sensorGroup.group);
+    }
   }
-  const batteryGroup = createSettingsGroup("Battery");
   fields.append(batteryGroup.group);
 
-  const strategyFieldControls = [];
+  const isExternalAlgorithmField = (key) =>
+    ADVANCED_SETTINGS_FIELDS.has(key) ||
+    Object.values(DEBIT_STRATEGY_FIELDS).some((keys) => keys.has(key));
+
   for (const [key, labelText, min, max, step, required = true] of ALGORITHM_FIELDS) {
-    const strategy = Object.entries(DEBIT_STRATEGY_FIELDS).find(
-      ([, keys]) => keys.has(key),
-    )?.[0] ?? null;
-    const container = strategy
-      ? debitStrategyGroup.fields
-      : BATTERY_FIELDS.has(key)
-        ? batteryGroup.fields
-        : LOCATION_FIELDS.has(key)
-          ? locationGroup.fields
-          : fields;
-    const control = addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
+    if (isExternalAlgorithmField(key)) {
+      continue;
+    }
+    const container = BATTERY_FIELDS.has(key)
+      ? batteryGroup.fields
+      : LOCATION_FIELDS.has(key)
+        ? locationGroup.fields
+        : fields;
+    addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
       min,
       max,
       step,
       required,
+      description: SETTINGS_DESCRIPTIONS[key],
       container,
     });
-    if (strategy) {
-      strategyFieldControls.push({ ...control, strategy, required });
-    }
   }
-  const updateDebitStrategyFields = () => {
-    const selectedStrategy = strategySelect.value;
-    for (const control of strategyFieldControls) {
-      const visible = control.strategy === selectedStrategy;
-      control.label.hidden = !visible;
-      control.input.required = control.required && visible;
-    }
-  };
-  strategySelect.addEventListener("change", updateDebitStrategyFields);
-  updateDebitStrategyFields();
 
   const readForm = () => ({
     power_units: Object.fromEntries(
       POWER_SENSOR_KEYS.map((key) => [key, powerUnitSelects.get(key).value]),
     ),
-    state_of_charge_scale: form.elements.namedItem("state_of_charge_scale").value,
-    override_duration_hours: form.elements.namedItem("override_duration_hours").value,
-    sensor_unavailable_timeout_seconds: form.elements.namedItem(
-      "sensor_unavailable_timeout_seconds",
-    ).value,
+    sensor_unavailable_timeout_seconds:
+      settings.sensor_unavailable_timeout_seconds ?? 300,
     latitude: coordinatesEdited || settings.latitude != null
       ? form.elements.namedItem("latitude").value
       : null,
@@ -219,11 +208,13 @@ export function renderSettings(panel) {
       }),
     ),
     algorithm: {
-      debit_strategy: strategySelect.value,
+      debit_strategy: settings.algorithm.debit_strategy,
       ...Object.fromEntries(
         ALGORITHM_FIELDS.map(([key]) => [
           key,
-          form.elements.namedItem(`algorithm.${key}`).value,
+          isExternalAlgorithmField(key)
+            ? settings.algorithm[key]
+            : form.elements.namedItem(`algorithm.${key}`).value,
         ]),
       ),
     },
@@ -241,10 +232,8 @@ export function renderSettings(panel) {
     const raw = readForm();
     const updated = {
       ...raw,
-      state_of_charge_scale: Number(raw.state_of_charge_scale),
-      override_duration_hours: Number(raw.override_duration_hours),
       sensor_unavailable_timeout_seconds: Number(
-        raw.sensor_unavailable_timeout_seconds,
+        raw.sensor_unavailable_timeout_seconds ?? 300,
       ),
       latitude: raw.latitude === null || raw.latitude === ""
         ? null
@@ -258,6 +247,9 @@ export function renderSettings(panel) {
         ...Object.fromEntries(
           ALGORITHM_FIELDS.map(([key, , , , , required = true]) => {
             const value = raw.algorithm[key];
+            if (isExternalAlgorithmField(key)) {
+              return [key, value === "" || value == null ? null : Number(value)];
+            }
             return [key, !required && value === "" ? null : Number(value)];
           }),
         ),
