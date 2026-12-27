@@ -61,18 +61,6 @@ export function renderSettings(panel) {
     settings.sensor_unavailable_timeout_seconds ?? 300,
     { min: 0, step: "1" },
   );
-  const dryRunLabel = document.createElement("label");
-  dryRunLabel.className = "check";
-  const dryRunCheckbox = document.createElement("input");
-  dryRunCheckbox.name = "dry_run_mode";
-  dryRunCheckbox.type = "checkbox";
-  dryRunCheckbox.checked = Boolean(settings.dry_run_mode);
-  dryRunCheckbox.disabled = panel._loading;
-  dryRunLabel.append(
-    dryRunCheckbox,
-    document.createTextNode("Live dry-run / simulation mode (never call real HA services)"),
-  );
-  fields.append(dryRunLabel);
   const locationGroup = createSettingsGroup("Location and panel tilt");
   addInput(
     "latitude",
@@ -217,7 +205,6 @@ export function renderSettings(panel) {
     sensor_unavailable_timeout_seconds: form.elements.namedItem(
       "sensor_unavailable_timeout_seconds",
     ).value,
-    dry_run_mode: form.elements.namedItem("dry_run_mode").checked,
     latitude: coordinatesEdited || settings.latitude != null
       ? form.elements.namedItem("latitude").value
       : null,

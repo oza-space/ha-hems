@@ -47,14 +47,9 @@ def calculate_current_debit_kw(
         else input_data.battery_charging_kw - config.battery_charging_limit_kw
     )
     battery_charging_diff = max(battery_charging_diff, 0)
-    importing_power_kw = (
-        0.0
-        if input_data.import_from_grid_kw <= config.importing_power_threshold_kw
-        else input_data.import_from_grid_kw
-    )
     return (
         input_data.export_to_grid_kw
-        - importing_power_kw
+        - input_data.import_from_grid_kw
         + battery_charging_diff
         - input_data.battery_discharging_kw
     )
@@ -207,7 +202,7 @@ class PIDControllerStrategy:
         if self._last_current_debit_kw < 0:
             for group_id in active_groups:
                 self._deficit_since.setdefault(group_id, now)
-        elif self._last_current_debit_kw >= config.importing_power_threshold_kw:
+        else:
             self._deficit_since.clear()
 
     def can_shed_group(

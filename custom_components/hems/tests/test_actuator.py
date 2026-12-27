@@ -73,15 +73,6 @@ class FakeHass:
         self.services = FakeServices(fail_for)
 
 
-class TestActuator(unittest.TestCase):
-    def test_dry_run_mode_setting_validation(self) -> None:
-        settings = default_settings()
-        self.assertFalse(settings["dry_run_mode"])
-        settings["dry_run_mode"] = True
-        validated = validate_settings(settings)
-        self.assertTrue(validated["dry_run_mode"])
-
-
 def _ev_charger_group() -> dict:
     return {
         "deviceId": "car",

@@ -6,10 +6,10 @@ Home Assistant integration that helps manage variable and independent electrical
 
 - Configures device profiles and priority-based power allocation.
 - Supports variable-power device groups and timed manual overrides.
-- Provides a Home Assistant panel for devices, settings, dry-run previews, and full-day simulation.
+- Provides a Home Assistant panel for devices, settings, and full-day simulation.
 - Uses solar position and battery state to estimate allocation and charging behavior.
 
-The integration allocates priorities; your existing automations remain responsible for switching devices based on the enabled device states.
+The integration allocates priorities and calls each preset's configured Home Assistant action(s) to switch devices directly.
 
 ## Set Up a Device
 
@@ -34,7 +34,7 @@ Open **Settings** in the **Home Energy Management System** panel and configure:
 - Solar array peak output in kW if forecast-based battery charging should be used.
 - The debit strategy and allocation thresholds.
 
-Select **Save settings** after configuration. The **Dry run** option and the simulation tab can be used to test the setup without controlling real devices.
+Select **Save settings** after configuration. The **Simulator** tab can be used to test the setup without controlling real devices.
 
 ## Installation
 

@@ -68,7 +68,6 @@ DEFAULT_SETTINGS = {
     "state_of_charge_scale": 1.0,
     "override_duration_hours": 0.5,
     "sensor_unavailable_timeout_seconds": DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
-    "dry_run_mode": False,
     "latitude": None,
     "longitude": None,
     "panel_tilt_degrees": 32.0,
@@ -347,10 +346,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not isinstance(enabled, bool):
         raise SettingsConfigurationError("Enabled must be a boolean.")
 
-    dry_run_mode = value.get("dry_run_mode", defaults["dry_run_mode"])
-    if not isinstance(dry_run_mode, bool):
-        raise SettingsConfigurationError("Dry-run mode must be a boolean.")
-
     panel_tilt = _finite_number(
         value.get("panel_tilt_degrees", defaults["panel_tilt_degrees"]),
         "Panel tilt",
@@ -380,7 +375,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         "state_of_charge_scale": state_of_charge_scale,
         "override_duration_hours": override_duration,
         "sensor_unavailable_timeout_seconds": sensor_unavailable_timeout_seconds,
-        "dry_run_mode": dry_run_mode,
         "latitude": latitude,
         "longitude": longitude,
         "panel_tilt_degrees": panel_tilt,
