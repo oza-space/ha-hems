@@ -40,6 +40,7 @@ from .device_config import (
     get_group_id,
     get_variable_groups,
 )
+from .history_store import HemsHistoryStore
 from .settings import (
     AUTO_POWER_UNIT,
     DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
@@ -92,6 +93,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         profiles: list[dict] | None = None,
         variable_groups: list[dict] | None = None,
         device_overrides: list[DeviceOverride] | None = None,
+        history_store: HemsHistoryStore | None = None,
     ) -> None:
         """Initialize the coordinator."""
         settings = (
@@ -128,7 +130,16 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             enabled_device_power_kw=0.0,
         )
         self.entry_id = config_entry.entry_id
+        self.history_store = history_store
         self.last_successful_update: datetime | None = None
+        self.latest_readings: dict[str, float | None] = {
+            "solar_production_kw": None,
+            "weighted_debit_kw": None,
+            "import_from_grid_kw": None,
+            "export_to_grid_kw": None,
+            "battery_charging_kw": None,
+            "battery_discharging_kw": None,
+        }
         self._warned_power_units: set[tuple[str, object]] = set()
         self.sensor_warnings: list[str] = []
         self._sensors_unavailable_since: datetime | None = None
@@ -237,6 +248,9 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
 
         entities = self.settings["sensor_entities"]
         tracked_entities = [entities[key] for key in self._TRACKED_SENSOR_KEYS]
+        solar_entity = entities.get("solar_production_power")
+        if solar_entity:
+            tracked_entities.append(solar_entity)
         self.config_entry.async_on_unload(
             async_track_state_change_event(
                 self.hass,
@@ -284,10 +298,34 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             scale = POWER_UNIT_SCALES[configured_unit]
         return value * scale
 
-    def _read_required_sensors(
+    def _read_optional_solar_power(self) -> float | None:
+        """Read the optional solar production sensor in kW without warnings or shedding."""
+        entity_id = self.settings["sensor_entities"].get("solar_production_power")
+        if not entity_id:
+            return None
+        unit = self.settings["power_units"].get(
+            "solar_production_power", AUTO_POWER_UNIT
+        )
+        return self.getPowerSensorValueKw(entity_id, unit)
+
+    def get_instant_values(self) -> dict[str, float | None]:
+        """Return the latest instant power and debit readings."""
+        return {
+            "solar_production_kw": self.latest_readings["solar_production_kw"],
+            "weighted_debit_kw": self.latest_readings["weighted_debit_kw"],
+            "import_from_grid_kw": self.latest_readings["import_from_grid_kw"],
+            "export_to_grid_kw": self.latest_readings["export_to_grid_kw"],
+            "battery_charging_kw": self.latest_readings["battery_charging_kw"],
+            "battery_discharging_kw": self.latest_readings["battery_discharging_kw"],
+        }
+
+    def _read_all_sensors(
         self,
-    ) -> tuple[dict[str, float] | None, list[str]]:
-        """Read all required source sensors, returning (values, missing_entity_ids)."""
+    ) -> tuple[dict[str, float] | None, dict[str, float | None], list[str]]:
+        """Read required sensors and optional solar power.
+
+        Returns (required_values_or_none, partial_readings, missing_entity_ids).
+        """
         entities = self.settings["sensor_entities"]
         power_units = self.settings["power_units"]
         readings: dict[str, float | None] = {
@@ -315,9 +353,23 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         missing = [
             entities[key] for key, value in readings.items() if value is None
         ]
+        partial: dict[str, float | None] = {
+            "solar_production_kw": self._read_optional_solar_power(),
+            "import_from_grid_kw": readings["import_from_grid_power"],
+            "export_to_grid_kw": readings["export_to_grid_power"],
+            "battery_charging_kw": readings["battery_charging_power"],
+            "battery_discharging_kw": readings["battery_discharging_power"],
+        }
         if missing:
-            return None, missing
-        return {k: v for k, v in readings.items() if v is not None}, []
+            return None, partial, missing
+        return {k: v for k, v in readings.items() if v is not None}, partial, []
+
+    def _read_required_sensors(
+        self,
+    ) -> tuple[dict[str, float] | None, list[str]]:
+        """Read all required source sensors, returning (values, missing_entity_ids)."""
+        required, _partial, missing = self._read_all_sensors()
+        return required, missing
 
     def _fire_status_event(self, last_updated: datetime) -> None:
         """Broadcast current coordinator state on the Home Assistant event bus."""
@@ -331,9 +383,19 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 "dry_run_mode": self.dry_run_mode,
                 "device_states": self.device_states,
                 "sensor_warnings": list(self.sensor_warnings),
+                "instant_values": self.get_instant_values(),
+                "timestamp": int(last_updated.timestamp()),
                 "last_updated": last_updated.isoformat(),
             },
         )
+
+    async def async_shutdown(self) -> None:
+        """Flush history store cleanly on unload or Home Assistant stop."""
+        if self.history_store is not None:
+            self.history_store.close_open(int(dt_util.now().timestamp()))
+            await self.history_store.async_save()
+        if hasattr(TimestampDataUpdateCoordinator, "async_shutdown"):
+            await super().async_shutdown()
 
     async def _apply_group_action_unlocked(
         self, profile_id: str, enabled: bool
@@ -383,7 +445,10 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             enabled_profile_ids=next_enabled_ids,
             enabled_device_power_kw=self._sum_enabled_power(next_enabled_ids),
         )
-        self._fire_status_event(self.last_successful_update or dt_util.now())
+        now = dt_util.now()
+        if self.history_store is not None and self.enabled:
+            self.history_store.sync_intervals(int(now.timestamp()), next_enabled_ids)
+        self._fire_status_event(self.last_successful_update or now)
 
     async def async_apply_manual_override(
         self,
@@ -449,13 +514,20 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         """Recalculate device allocation from current sensor readings and apply actions."""
         async with self._update_lock:
             now = dt_util.now()
+            now_ts = int(now.timestamp())
             if not self.enabled:
+                if self.history_store is not None:
+                    self.history_store.record_state(now_ts, (), None)
                 self.last_successful_update = now
                 self._fire_status_event(now)
                 return self.data
 
-            readings, missing_sensors = self._read_required_sensors()
+            readings, partial_readings, missing_sensors = self._read_all_sensors()
             if missing_sensors or readings is None:
+                self.latest_readings = {
+                    **partial_readings,
+                    "weighted_debit_kw": None,
+                }
                 if self._sensors_unavailable_since is None:
                     self._sensors_unavailable_since = now
                 self.sensor_warnings = [
@@ -507,6 +579,13 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                         timeout_seconds,
                         ", ".join(missing_sensors),
                     )
+                if self.history_store is not None:
+                    self.history_store.record_state(
+                        now_ts,
+                        self.data.enabled_profile_ids,
+                        "unhealthy",
+                        sample_values=self.get_instant_values(),
+                    )
                 self._fire_status_event(now)
                 return self.data
 
@@ -544,6 +623,10 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 enabled_profile_ids=enabled_profile_ids,
                 enabled_device_power_kw=self._sum_enabled_power(enabled_profile_ids),
             )
+            self.latest_readings = {
+                **partial_readings,
+                "weighted_debit_kw": result.weighted_debit_kw,
+            }
             self.device_states = await self.actuator.apply(
                 self.profiles,
                 self.data.enabled_profile_ids,
@@ -551,6 +634,13 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 variable_groups=self.variable_groups,
             )
             last_updated = dt_util.now()
+            if self.history_store is not None:
+                self.history_store.record_state(
+                    int(last_updated.timestamp()),
+                    enabled_profile_ids,
+                    "ok",
+                    sample_values=self.get_instant_values(),
+                )
             self.last_successful_update = last_updated
             self._fire_status_event(last_updated)
 

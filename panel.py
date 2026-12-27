@@ -37,6 +37,7 @@ from .device_storage import (
     check_entity_health,
     get_devices_yaml_path,
 )
+from .history_store import async_fetch_recorder_samples, merge_samples
 from .simulation import (
     WEATHER_PROFILES,
     parse_simulation_datetime,
@@ -50,6 +51,7 @@ from .settings import (
 _LOGGER = logging.getLogger(__name__)
 
 WS_GET_CONFIG = f"{DOMAIN}/get_config"
+WS_GET_HISTORY = f"{DOMAIN}/get_history"
 WS_REFRESH_STATUS = f"{DOMAIN}/refresh_status"
 WS_SAVE_DEVICES = f"{DOMAIN}/save_devices"
 WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
@@ -72,6 +74,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
 
     if not domain_data.get("commands_registered"):
         websocket_api.async_register_command(hass, websocket_get_config)
+        websocket_api.async_register_command(hass, websocket_get_history)
         websocket_api.async_register_command(hass, websocket_refresh_status)
         websocket_api.async_register_command(hass, websocket_save_devices)
         websocket_api.async_register_command(hass, websocket_save_variable_groups)
@@ -151,6 +154,7 @@ def websocket_get_config(
                 "dry_run_mode": coordinator.dry_run_mode,
                 "device_states": coordinator.device_states,
                 "sensor_warnings": list(coordinator.sensor_warnings),
+                "instant_values": coordinator.get_instant_values(),
                 "available": coordinator.last_update_success,
                 "last_updated": (
                     coordinator.last_successful_update.isoformat()
@@ -161,6 +165,54 @@ def websocket_get_config(
         )
 
     connection.send_result(msg["id"], {"entries": entries})
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_GET_HISTORY,
+        probatio.Required("entry_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_get_history(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return clipped rolling 24-hour history merged with HA Recorder sensor data."""
+    coordinator = _get_coordinators(hass).get(msg["entry_id"])
+    if coordinator is None:
+        connection.send_error(
+            msg["id"],
+            "entry_not_loaded",
+            "The selected integration entry is not loaded.",
+        )
+        return
+
+    now_ts = int(dt_util.utcnow().timestamp())
+    if coordinator.history_store is None:
+        snapshot: dict[str, Any] = {
+            "window_start": now_ts - 86400,
+            "window_end": now_ts,
+            "samples": [],
+            "intervals": {},
+            "coverage": [],
+        }
+    else:
+        snapshot = coordinator.history_store.get_snapshot(now_ts)
+
+    recorder_samples = await async_fetch_recorder_samples(
+        hass,
+        coordinator.settings,
+        snapshot["window_start"],
+        snapshot["window_end"],
+    )
+    if recorder_samples:
+        snapshot = {
+            **snapshot,
+            "samples": merge_samples(recorder_samples, snapshot["samples"]),
+        }
+
+    connection.send_result(msg["id"], snapshot)
 
 
 @websocket_api.websocket_command(
@@ -384,6 +436,8 @@ async def websocket_save_variable_groups(
         device_overrides=overrides,
     )
     coordinator.update_profiles(profiles, groups, device_overrides=overrides)
+    if renamed_groups and coordinator.history_store is not None:
+        coordinator.history_store.rename_group_prefixes(renamed_groups)
     hass.async_create_task(coordinator.async_request_refresh())
     entity_warnings = check_entity_health(hass, profiles, groups)
     connection.send_result(

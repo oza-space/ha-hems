@@ -113,15 +113,15 @@ export function renderSettings(panel) {
 
   const entityPickers = new Map();
   const powerUnitSelects = new Map();
-  for (const [key, labelText, domain] of ENTITY_FIELDS) {
+  for (const [key, labelText, domain, required = true] of ENTITY_FIELDS) {
     const sensorGroup = createSettingsGroup(labelText);
     const label = document.createElement("label");
     label.textContent = labelText;
     const picker = document.createElement("ha-entity-picker");
     picker.hass = panel._hass;
-    picker.value = settings.sensor_entities[key];
+    picker.value = settings.sensor_entities[key] || "";
     picker.includeDomains = [domain];
-    picker.required = true;
+    picker.required = required;
     picker.disabled = panel._loading;
     let updateAutoOption = null;
     picker.addEventListener("value-changed", () => {
@@ -226,7 +226,10 @@ export function renderSettings(panel) {
       : null,
     panel_tilt_degrees: form.elements.namedItem("panel_tilt_degrees").value,
     sensor_entities: Object.fromEntries(
-      ENTITY_FIELDS.map(([key]) => [key, entityPickers.get(key).value || ""]),
+      ENTITY_FIELDS.map(([key, , , required = true]) => {
+        const value = entityPickers.get(key).value || "";
+        return [key, !required && !value.trim() ? null : value];
+      }),
     ),
     algorithm: {
       debit_strategy: strategySelect.value,

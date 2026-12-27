@@ -21,7 +21,7 @@ class AlgorithmConfig:
     battery_charge_safety_coefficient: float = 2
     power_fit_tolerance_kw: float = 0.01
     debit_precision_digits: int = 3
-    debit_strategy: str = "weighted"
+    debit_strategy: str = "pid"
     pid_kp: float = 0.07
     pid_ki: float = 0.002
     pid_kd: float = 0.0

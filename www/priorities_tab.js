@@ -1,54 +1,74 @@
-export function renderPriorities(panel, content) {
-  if (panel._entry.enabled === false) {
-    content.append(
-      panel._notice(
-        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
-        "error",
-      ),
-    );
-  }
-  if (panel._entry.dry_run_mode) {
-    content.append(
-      panel._notice(
-        "Dry-run mode is active. No real Home Assistant entities are being controlled; states shown below are simulated.",
-        "success",
-      ),
-    );
-  }
-  if (panel._entry.sensor_warnings?.length) {
-    content.append(
-      panel._notice(
-        `⚠️ ${panel._entry.sensor_warnings.join(" | ")}`,
-        "error",
-      ),
-    );
-  }
-  content.append(panel._statusCard());
+const WINDOW_SECONDS = 86400;
+const GAP_BREAK_SECONDS = 180;
+const SVG_NS = "http://www.w3.org/2000/svg";
 
-  const card = document.createElement("section");
-  card.className = "card table-wrap";
-  const table = document.createElement("table");
-  table.innerHTML = `
-    <thead><tr>
-      <th>Priority</th><th>Preset</th><th>Actions</th>
-    </tr></thead>`;
-  const body = document.createElement("tbody");
+const ICON_GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66Z"/></svg>`;
+const ICON_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15l5-5 5 5H7z"/></svg>`;
+const ICON_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5H7z"/></svg>`;
 
-  const availablePresets = [];
-  const presetMeta = new Map();
-  for (const group of panel._entry.variable_groups || []) {
-    const groupId = group.deviceId || group.id;
-    if (!groupId) continue;
-    for (const preset of (group.presets || []).slice(1)) {
-      if (preset.name === undefined || preset.name === null) continue;
-      const presetId = `${groupId}_${preset.name}`;
-      if (!availablePresets.includes(presetId)) {
-        availablePresets.push(presetId);
-        presetMeta.set(presetId, { group_id: groupId });
-      }
-    }
+const INSTANT_METRICS = [
+  { key: "solar_production_kw", label: "Producing" },
+  { key: "weighted_debit_kw", label: "Debit" },
+  { key: "import_from_grid_kw", label: "Importing" },
+  { key: "export_to_grid_kw", label: "Exporting" },
+  { key: "battery_charging_kw", label: "Charging" },
+  { key: "battery_discharging_kw", label: "Discharging" },
+];
+
+function svgEl(tag, attrs = {}, text = "") {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
   }
+  if (text) {
+    el.textContent = text;
+  }
+  return el;
+}
 
+function formatKw(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return "—";
+  }
+  return `${Number(value).toFixed(2)} kW`;
+}
+
+function formatTimeShort(epochSec) {
+  const d = new Date(epochSec * 1000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function formatDurationSeconds(totalSec) {
+  const sec = Math.max(0, Math.round(totalSec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (h > 0) {
+    return `${h}h ${m}m`;
+  }
+  return `${m}m`;
+}
+
+function getEffectiveHistory(panel) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const cached = panel._historyByEntry?.[panel._entry?.entry_id];
+  if (!cached) {
+    return {
+      window_start: nowSec - WINDOW_SECONDS,
+      window_end: nowSec,
+      samples: [],
+      intervals: {},
+      coverage: [],
+    };
+  }
+  const windowEnd = Math.max(cached.window_end || nowSec, nowSec);
+  return {
+    ...cached,
+    window_start: windowEnd - WINDOW_SECONDS,
+    window_end: windowEnd,
+  };
+}
+
+function computeActiveOverrides(panel) {
   if (panel._overrideExpiryTimer) {
     clearTimeout(panel._overrideExpiryTimer);
     panel._overrideExpiryTimer = null;
@@ -69,56 +89,758 @@ export function renderPriorities(panel, content) {
     const delay = Math.max(0, nextExpiryMs - now) + 50;
     panel._overrideExpiryTimer = setTimeout(() => {
       panel._overrideExpiryTimer = null;
-      panel._render();
+      if (panel._openOverrideId !== null) {
+        updatePrioritiesLive(panel);
+      } else {
+        panel._render();
+      }
     }, Math.min(delay, 2147483647));
   }
+  return activeOverrides;
+}
 
-  const enabledIds = new Set(panel._entry.enabled_profile_ids || []);
-  (panel._entry.devices || []).forEach((profile, index) => {
-    const row = document.createElement("tr");
-    const activeOverride = activeOverrides.find((item) =>
-      item.enabled
-        ? item.profile_id === profile.profile_id
-        : item.device_group_id === profile.device_group_id ||
-          item.profile_id === profile.profile_id,
+function renderNotices(panel, container) {
+  container.replaceChildren();
+  if (panel._entry.enabled === false) {
+    container.append(
+      panel._notice(
+        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
+        "error",
+      ),
     );
-    if (activeOverride) {
-      row.classList.add(
-        activeOverride.enabled ? "override-on-row" : "override-off-row",
+  }
+  if (panel._entry.dry_run_mode) {
+    container.append(
+      panel._notice(
+        "Dry-run mode is active. No real Home Assistant entities are being controlled; states shown below are simulated.",
+        "success",
+      ),
+    );
+  }
+  if (panel._entry.sensor_warnings?.length) {
+    container.append(
+      panel._notice(`⚠️ ${panel._entry.sensor_warnings.join(" | ")}`, "error"),
+    );
+  }
+}
+
+function createIconButton(svgHtml, label, onClick, disabled = false) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "icon-btn";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.innerHTML = svgHtml;
+  btn.disabled = disabled;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function buildTimelineBarContent(bar, profile, rowWarnings, activeOverrides, enabledIds, history) {
+  bar.replaceChildren();
+  const winStart = history.window_start;
+  const winEnd = history.window_end;
+  const span = Math.max(1, winEnd - winStart);
+
+  const appendSegment = (start, end, className) => {
+    const cs = Math.max(winStart, start);
+    const ce = Math.min(winEnd, end);
+    if (ce <= cs) return 0;
+    const seg = document.createElement("span");
+    seg.className = `timeline-seg ${className}`;
+    seg.style.left = `${((cs - winStart) / span) * 100}%`;
+    seg.style.width = `${((ce - cs) / span) * 100}%`;
+    bar.append(seg);
+    return ce - cs;
+  };
+
+  for (const cov of history.coverage || []) {
+    const end = cov.end ?? winEnd;
+    const cls =
+      cov.status === "unhealthy"
+        ? "timeline-coverage-unhealthy"
+        : "timeline-coverage-ok";
+    appendSegment(cov.start, end, cls);
+  }
+
+  let totalActiveSec = 0;
+  for (const interval of history.intervals?.[profile.profile_id] || []) {
+    const end = interval.end ?? winEnd;
+    totalActiveSec += appendSegment(interval.start, end, "timeline-interval-on");
+  }
+
+  const label = document.createElement("span");
+  label.className = "timeline-label";
+  const activeOverride = activeOverrides.find((item) =>
+    item.enabled
+      ? item.profile_id === profile.profile_id
+      : item.device_group_id === profile.device_group_id ||
+        item.profile_id === profile.profile_id,
+  );
+  if (activeOverride) {
+    label.classList.add(activeOverride.enabled ? "is-enabled" : "is-override-off");
+  } else if (enabledIds.has(profile.profile_id)) {
+    label.classList.add("is-enabled");
+  }
+  label.textContent = profile.profile_id;
+
+  if (rowWarnings.length > 0) {
+    const warn = document.createElement("span");
+    warn.className = "timeline-warn";
+    warn.textContent = "⚠️";
+    warn.title = rowWarnings.map((w) => w.message).join("\n");
+    label.append(warn);
+  }
+
+  bar.append(label);
+  bar.title = `Active: ${formatDurationSeconds(totalActiveSec)} in last 24h`;
+}
+
+function renderTimeAxis(axisEl, windowStart, windowEnd) {
+  axisEl.replaceChildren();
+  const span = Math.max(1, windowEnd - windowStart);
+  const steps = 6;
+  for (let i = 0; i <= steps; i += 1) {
+    const tick = document.createElement("span");
+    const pct = (i / steps) * 100;
+    tick.style.left = `${pct}%`;
+    if (i === 0) {
+      tick.className = "edge-start";
+    } else if (i === steps) {
+      tick.className = "edge-end";
+    }
+    tick.textContent =
+      i === steps ? "now" : formatTimeShort(windowStart + (span * i) / steps);
+    axisEl.append(tick);
+  }
+}
+
+function renderInstantValues(listEl, entry) {
+  const values = entry.instant_values || {};
+  const hasSolarConfigured = Boolean(
+    entry.settings?.sensor_entities?.solar_production_power,
+  );
+
+  if (listEl.children.length !== INSTANT_METRICS.length) {
+    listEl.replaceChildren();
+    for (const metric of INSTANT_METRICS) {
+      const row = document.createElement("div");
+      row.className = "instant-value-row";
+      row.dataset.metricKey = metric.key;
+      const dt = document.createElement("dt");
+      dt.textContent = metric.label;
+      const dd = document.createElement("dd");
+      row.append(dt, dd);
+      listEl.append(row);
+    }
+  }
+
+  INSTANT_METRICS.forEach((metric, idx) => {
+    const row = listEl.children[idx];
+    const dd = row.querySelector("dd");
+    const raw = values[metric.key];
+    dd.textContent = formatKw(raw);
+    if (metric.key === "solar_production_kw" && !hasSolarConfigured) {
+      dd.title = "Not configured";
+    } else if (raw === null || raw === undefined) {
+      dd.title = "Unavailable";
+    } else {
+      dd.removeAttribute("title");
+    }
+  });
+}
+
+function buildSegmentedPath(points, xOf, yOf) {
+  let d = "";
+  let prevT = null;
+  for (const pt of points) {
+    if (pt.v === null || pt.v === undefined || !Number.isFinite(pt.v)) {
+      prevT = null;
+      continue;
+    }
+    const x = xOf(pt.t).toFixed(1);
+    const y = yOf(pt.v).toFixed(1);
+    if (prevT === null || pt.t - prevT > GAP_BREAK_SECONDS) {
+      d += `M${x},${y}`;
+    } else {
+      d += `L${x},${y}`;
+    }
+    prevT = pt.t;
+  }
+  return d;
+}
+
+function buildSegmentedAreaPaths(points, xOf, yOf, yZero, predicate) {
+  // Split into contiguous non-null segments within GAP_BREAK_SECONDS
+  const segments = [];
+  let current = [];
+  let prevT = null;
+  for (const pt of points) {
+    if (pt.v === null || pt.v === undefined || !Number.isFinite(pt.v)) {
+      if (current.length) segments.push(current);
+      current = [];
+      prevT = null;
+      continue;
+    }
+    if (prevT !== null && pt.t - prevT > GAP_BREAK_SECONDS) {
+      if (current.length) segments.push(current);
+      current = [];
+    }
+    current.push(pt);
+    prevT = pt.t;
+  }
+  if (current.length) segments.push(current);
+
+  const areaPaths = [];
+  const linePaths = [];
+  for (const seg of segments) {
+    if (seg.length === 0) continue;
+    let hasMatch = false;
+    let lineD = "";
+    let areaD = "";
+    for (let idx = 0; idx < seg.length; idx += 1) {
+      const pt = seg[idx];
+      const v = predicate(pt.v) ? pt.v : 0;
+      if (predicate(pt.v)) hasMatch = true;
+      const x = xOf(pt.t).toFixed(1);
+      const y = yOf(v).toFixed(1);
+      if (idx === 0) {
+        lineD += `M${x},${y}`;
+        areaD += `M${x},${yZero.toFixed(1)}L${x},${y}`;
+      } else {
+        lineD += `L${x},${y}`;
+        areaD += `L${x},${y}`;
+      }
+    }
+    if (hasMatch) {
+      const lastX = xOf(seg[seg.length - 1].t).toFixed(1);
+      areaD += `L${lastX},${yZero.toFixed(1)}Z`;
+      areaPaths.push(areaD);
+      linePaths.push(lineD);
+    }
+  }
+  return { areaPaths, linePaths };
+}
+
+function appendChartFrame(svg, plot, winStart, winEnd, minKw, maxKw) {
+  const span = Math.max(1, winEnd - winStart);
+  const rangeKw = Math.max(0.001, maxKw - minKw);
+  const xOf = (t) => plot.left + ((plot.right - plot.left) * (t - winStart)) / span;
+  const yOf = (v) => plot.bottom - ((plot.bottom - plot.top) * (v - minKw)) / rangeKw;
+
+  for (let step = 0; step <= 4; step += 1) {
+    const y = plot.bottom - ((plot.bottom - plot.top) * step) / 4;
+    const kw = minKw + (rangeKw * step) / 4;
+    svg.append(
+      svgEl("line", {
+        x1: plot.left,
+        x2: plot.right,
+        y1: y,
+        y2: y,
+        stroke: "var(--divider-color)",
+        "stroke-width": 1,
+      }),
+      svgEl(
+        "text",
+        {
+          x: plot.left - 8,
+          y: y + 4,
+          fill: "var(--secondary-text-color)",
+          "font-size": 11,
+          "text-anchor": "end",
+        },
+        kw.toFixed(1),
+      ),
+    );
+  }
+
+  if (minKw <= 0 && maxKw >= 0) {
+    const yZero = yOf(0);
+    svg.append(
+      svgEl("line", {
+        x1: plot.left,
+        x2: plot.right,
+        y1: yZero,
+        y2: yZero,
+        stroke: "var(--secondary-text-color)",
+        "stroke-width": 1.5,
+        "stroke-opacity": 0.65,
+      }),
+    );
+  }
+
+  const xTicks = 6;
+  for (let i = 0; i <= xTicks; i += 1) {
+    const t = winStart + (span * i) / xTicks;
+    const x = xOf(t);
+    svg.append(
+      svgEl(
+        "text",
+        {
+          x,
+          y: plot.bottom + 18,
+          fill: "var(--secondary-text-color)",
+          "font-size": 11,
+          "text-anchor": i === 0 ? "start" : i === xTicks ? "end" : "middle",
+        },
+        i === xTicks ? "now" : formatTimeShort(t),
+      ),
+    );
+  }
+
+  return { xOf, yOf };
+}
+
+function createChartCard(title, legendItems) {
+  const card = document.createElement("section");
+  card.className = "card history-chart-card";
+  const header = document.createElement("div");
+  header.className = "history-chart-header";
+  const h3 = document.createElement("h3");
+  h3.textContent = title;
+  const legend = document.createElement("div");
+  legend.className = "history-chart-legend";
+  for (const item of legendItems) {
+    const span = document.createElement("span");
+    const swatch = document.createElement("i");
+    swatch.style.background = item.color;
+    span.append(swatch, document.createTextNode(item.label));
+    legend.append(span);
+  }
+  header.append(h3, legend);
+  card.append(header);
+  return card;
+}
+
+function renderProducedDebitChart(history, hasSolarConfigured) {
+  const samples = (history.samples || []).filter(
+    (s) => s.t >= history.window_start && s.t <= history.window_end,
+  );
+  // Keep anchor sample if present before window_start
+  const allSamples = history.samples || [];
+  const hasSolarData = allSamples.some((s) => s.p !== null && s.p !== undefined);
+
+  const legendItems = [];
+  if (hasSolarData) {
+    legendItems.push({ label: "Produced", color: "var(--primary-color, #03a9f4)" });
+  } else if (!hasSolarConfigured) {
+    legendItems.push({ label: "Produced (not configured)", color: "transparent" });
+  }
+  legendItems.push({ label: "Debit", color: "var(--warning-color, #ff9800)" });
+
+  const card = createChartCard("Produced & Debit (kW) — rolling 24h", legendItems);
+  const svg = svgEl("svg", {
+    class: "history-chart-svg",
+    viewBox: "0 0 1100 180",
+    role: "img",
+    "aria-label": "Produced power and debit controller curve over the last 24 hours",
+  });
+  const plot = { left: 52, right: 1084, top: 14, bottom: 148 };
+
+  const vals = [];
+  for (const s of allSamples) {
+    if (hasSolarData && s.p !== null && s.p !== undefined) vals.push(s.p);
+    if (s.d !== null && s.d !== undefined) vals.push(s.d);
+  }
+  const minKw = vals.length ? Math.min(0, ...vals) : 0;
+  const maxKw = vals.length ? Math.max(1, ...vals) : 1;
+  const { xOf, yOf } = appendChartFrame(
+    svg,
+    plot,
+    history.window_start,
+    history.window_end,
+    minKw,
+    maxKw,
+  );
+
+  if (vals.length) {
+    const clipId = "hems-clip-prod-debit";
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: clipId });
+    clip.append(
+      svgEl("rect", {
+        x: plot.left,
+        y: plot.top,
+        width: plot.right - plot.left,
+        height: plot.bottom - plot.top,
+      }),
+    );
+    defs.append(clip);
+    svg.append(defs);
+
+    const group = svgEl("g", { "clip-path": `url(#${clipId})` });
+    if (hasSolarData) {
+      const pPath = buildSegmentedPath(
+        allSamples.map((s) => ({ t: s.t, v: s.p })),
+        xOf,
+        yOf,
       );
-    } else if (enabledIds.has(profile.profile_id)) {
-      row.classList.add("enabled-device-row");
+      if (pPath) {
+        group.append(
+          svgEl("path", {
+            d: pPath,
+            fill: "none",
+            stroke: "var(--primary-color, #03a9f4)",
+            "stroke-width": 2,
+            "vector-effect": "non-scaling-stroke",
+          }),
+        );
+      }
     }
-
-    const priorityCell = document.createElement("td");
-    priorityCell.textContent = String(index + 1);
-    row.append(priorityCell);
-
-    const presetCell = document.createElement("td");
-    presetCell.textContent = profile.profile_id;
-    const rowWarnings = (panel._entry.entity_warnings || []).filter(
-      (w) =>
-        w.profile_id === profile.profile_id ||
-        (w.group_id === profile.device_group_id &&
-          (!w.preset_name ||
-            w.preset_name === "off" ||
-            `${w.group_id}_${w.preset_name}` === profile.profile_id)),
+    const dPath = buildSegmentedPath(
+      allSamples.map((s) => ({ t: s.t, v: s.d })),
+      xOf,
+      yOf,
     );
-    if (rowWarnings.length > 0) {
-      const warnBadge = document.createElement("span");
-      warnBadge.textContent = " ⚠️";
-      warnBadge.title = rowWarnings.map((w) => w.message).join("\n");
-      warnBadge.style.cursor = "help";
-      presetCell.append(warnBadge);
+    if (dPath) {
+      group.append(
+        svgEl("path", {
+          d: dPath,
+          fill: "none",
+          stroke: "var(--warning-color, #ff9800)",
+          "stroke-width": 2,
+          "vector-effect": "non-scaling-stroke",
+        }),
+      );
     }
-    row.append(presetCell);
+    svg.append(group);
+  }
+
+  card.append(svg);
+  if (!samples.length && !vals.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted history-chart-empty";
+    empty.textContent = "No data yet.";
+    card.append(empty);
+  }
+  return card;
+}
+
+function renderBipolarChart({
+  title,
+  ariaLabel,
+  clipId,
+  history,
+  points,
+  posLabel,
+  posColor,
+  negLabel,
+  negColor,
+}) {
+  const card = createChartCard(title, [
+    { label: posLabel, color: posColor },
+    { label: negLabel, color: negColor },
+  ]);
+  const svg = svgEl("svg", {
+    class: "history-chart-svg",
+    viewBox: "0 0 1100 180",
+    role: "img",
+    "aria-label": ariaLabel,
+  });
+  const plot = { left: 52, right: 1084, top: 14, bottom: 148 };
+
+  const vals = points
+    .map((p) => p.v)
+    .filter((v) => v !== null && v !== undefined && Number.isFinite(v));
+  const minKw = vals.length ? Math.min(-1, ...vals) : -1;
+  const maxKw = vals.length ? Math.max(1, ...vals) : 1;
+  const { xOf, yOf } = appendChartFrame(
+    svg,
+    plot,
+    history.window_start,
+    history.window_end,
+    minKw,
+    maxKw,
+  );
+
+  if (vals.length) {
+    const yZero = yOf(0);
+    const defs = svgEl("defs");
+    const clip = svgEl("clipPath", { id: clipId });
+    clip.append(
+      svgEl("rect", {
+        x: plot.left,
+        y: plot.top,
+        width: plot.right - plot.left,
+        height: plot.bottom - plot.top,
+      }),
+    );
+    defs.append(clip);
+    svg.append(defs);
+
+    const group = svgEl("g", { "clip-path": `url(#${clipId})` });
+    const pos = buildSegmentedAreaPaths(points, xOf, yOf, yZero, (v) => v > 0);
+    for (const d of pos.areaPaths) {
+      group.append(svgEl("path", { d, fill: posColor, "fill-opacity": 0.22 }));
+    }
+    for (const d of pos.linePaths) {
+      group.append(
+        svgEl("path", {
+          d,
+          fill: "none",
+          stroke: posColor,
+          "stroke-width": 2,
+          "vector-effect": "non-scaling-stroke",
+        }),
+      );
+    }
+
+    const neg = buildSegmentedAreaPaths(points, xOf, yOf, yZero, (v) => v < 0);
+    for (const d of neg.areaPaths) {
+      group.append(svgEl("path", { d, fill: negColor, "fill-opacity": 0.22 }));
+    }
+    for (const d of neg.linePaths) {
+      group.append(
+        svgEl("path", {
+          d,
+          fill: "none",
+          stroke: negColor,
+          "stroke-width": 2,
+          "vector-effect": "non-scaling-stroke",
+        }),
+      );
+    }
+    svg.append(group);
+  }
+
+  card.append(svg);
+  if (!vals.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted history-chart-empty";
+    empty.textContent = "No data yet.";
+    card.append(empty);
+  }
+  return card;
+}
+
+export function renderHistoryCharts(container, history, entry) {
+  container.replaceChildren();
+  const hasSolarConfigured = Boolean(
+    entry?.settings?.sensor_entities?.solar_production_power,
+  );
+  const allSamples = history.samples || [];
+
+  const gridPoints = allSamples.map((s) => {
+    const e = s.e;
+    const i = s.i;
+    if ((e === null || e === undefined) && (i === null || i === undefined)) {
+      return { t: s.t, v: null };
+    }
+    return { t: s.t, v: (e ?? 0) - (i ?? 0) };
+  });
+
+  const batteryPoints = allSamples.map((s) => {
+    const c = s.c;
+    const x = s.x;
+    if ((c === null || c === undefined) && (x === null || x === undefined)) {
+      return { t: s.t, v: null };
+    }
+    return { t: s.t, v: (c ?? 0) - (x ?? 0) };
+  });
+
+  container.append(
+    renderProducedDebitChart(history, hasSolarConfigured),
+    renderBipolarChart({
+      title: "Net Grid Power (kW) — Export (+) / Import (-)",
+      ariaLabel: "Net grid power over the last 24 hours: positive exporting, negative importing",
+      clipId: "hems-clip-net-grid",
+      history,
+      points: gridPoints,
+      posLabel: "+ Export",
+      posColor: "var(--success-color, #4caf50)",
+      negLabel: "- Import",
+      negColor: "var(--error-color, #f44336)",
+    }),
+    renderBipolarChart({
+      title: "Net Battery Power (kW) — Charging (+) / Discharging (-)",
+      ariaLabel: "Net battery power over the last 24 hours: positive charging, negative discharging",
+      clipId: "hems-clip-net-battery",
+      history,
+      points: batteryPoints,
+      posLabel: "+ Charging",
+      posColor: "var(--info-color, #2196f3)",
+      negLabel: "- Discharging",
+      negColor: "var(--warning-color, #ff9800)",
+    }),
+  );
+}
+
+function getRowWarnings(entry, profile) {
+  return (entry.entity_warnings || []).filter(
+    (w) =>
+      w.profile_id === profile.profile_id ||
+      (w.group_id === profile.device_group_id &&
+        (!w.preset_name ||
+          w.preset_name === "off" ||
+          `${w.group_id}_${w.preset_name}` === profile.profile_id)),
+  );
+}
+
+export function updatePrioritiesLive(panel) {
+  const root = panel.shadowRoot;
+  const noticesEl = root.querySelector("#priorities-notices");
+  if (!noticesEl) {
+    panel._render();
+    return;
+  }
+
+  renderNotices(panel, noticesEl);
+
+  const switchInput = root.querySelector("#main-automation-switch");
+  if (switchInput) {
+    switchInput.checked = panel._entry.enabled !== false;
+    switchInput.disabled = panel._loading;
+  }
+  const timeEl = root.querySelector("#priorities-last-updated");
+  if (timeEl) {
+    const lastUpdated = panel._entry.last_updated
+      ? new Date(panel._entry.last_updated).toLocaleString()
+      : "Never";
+    timeEl.textContent = `Last updated: ${lastUpdated}`;
+  }
+
+  const instantList = root.querySelector("#instant-values-list");
+  if (instantList) {
+    renderInstantValues(instantList, panel._entry);
+  }
+
+  const history = getEffectiveHistory(panel);
+  const activeOverrides = computeActiveOverrides(panel);
+  const enabledIds = new Set(panel._entry.enabled_profile_ids || []);
+  const profilesById = new Map(
+    (panel._entry.devices || []).map((p) => [p.profile_id, p]),
+  );
+
+  root.querySelectorAll(".timeline-bar[data-profile-id]").forEach((bar) => {
+    const pid = bar.dataset.profileId;
+    const profile = profilesById.get(pid);
+    if (!profile) return;
+    buildTimelineBarContent(
+      bar,
+      profile,
+      getRowWarnings(panel._entry, profile),
+      activeOverrides,
+      enabledIds,
+      history,
+    );
+  });
+
+  const axisEl = root.querySelector("#timeline-axis");
+  if (axisEl) {
+    renderTimeAxis(axisEl, history.window_start, history.window_end);
+  }
+
+  const chartsEl = root.querySelector("#priorities-charts");
+  if (chartsEl) {
+    renderHistoryCharts(chartsEl, history, panel._entry);
+  }
+}
+
+export function renderPriorities(panel, content) {
+  const noticesEl = document.createElement("div");
+  noticesEl.id = "priorities-notices";
+  renderNotices(panel, noticesEl);
+  content.append(noticesEl);
+
+  // Compact top status bar
+  const statusBar = document.createElement("section");
+  statusBar.className = "card priorities-status-bar";
+  const switchLabel = document.createElement("label");
+  switchLabel.className = "check";
+  const switchInput = document.createElement("input");
+  switchInput.type = "checkbox";
+  switchInput.id = "main-automation-switch";
+  switchInput.checked = panel._entry.enabled !== false;
+  switchInput.disabled = panel._loading;
+  switchInput.addEventListener("change", () => {
+    panel._saveSettings({
+      ...panel._entry.settings,
+      enabled: switchInput.checked,
+    });
+  });
+  switchLabel.append(switchInput, document.createTextNode("Automation enabled"));
+  const lastUpdated = panel._entry.last_updated
+    ? new Date(panel._entry.last_updated).toLocaleString()
+    : "Never";
+  const timeEl = document.createElement("p");
+  timeEl.id = "priorities-last-updated";
+  timeEl.className = "muted";
+  timeEl.textContent = `Last updated: ${lastUpdated}`;
+  statusBar.append(switchLabel, timeEl);
+  content.append(statusBar);
+
+  // Top 2-column grid
+  const topGrid = document.createElement("div");
+  topGrid.className = "priorities-top-grid";
+
+  const history = getEffectiveHistory(panel);
+  const activeOverrides = computeActiveOverrides(panel);
+  const enabledIds = new Set(panel._entry.enabled_profile_ids || []);
+
+  // Left: compact priority table + timeline bars
+  const tableCard = document.createElement("section");
+  tableCard.className = "card priorities-table-card";
+  const table = document.createElement("table");
+  table.className = "priorities-table";
+  table.innerHTML = `
+    <thead><tr>
+      <th>Preset / 24h Activity</th>
+      <th class="col-actions">Actions</th>
+    </tr></thead>`;
+  const body = document.createElement("tbody");
+
+  const availablePresets = [];
+  const presetMeta = new Map();
+  for (const group of panel._entry.variable_groups || []) {
+    const groupId = group.deviceId || group.id;
+    if (!groupId) continue;
+    for (const preset of (group.presets || []).slice(1)) {
+      if (preset.name === undefined || preset.name === null) continue;
+      const presetId = `${groupId}_${preset.name}`;
+      if (!availablePresets.includes(presetId)) {
+        availablePresets.push(presetId);
+        presetMeta.set(presetId, { group_id: groupId });
+      }
+    }
+  }
+
+  const devices = panel._entry.devices || [];
+  if (devices.length === 0) {
+    const emptyRow = document.createElement("tr");
+    const emptyCell = document.createElement("td");
+    emptyCell.colSpan = 2;
+    emptyCell.className = "muted";
+    emptyCell.textContent = "No presets in the priority list yet.";
+    emptyRow.append(emptyCell);
+    body.append(emptyRow);
+  }
+
+  devices.forEach((profile, index) => {
+    const row = document.createElement("tr");
+
+    const timelineCell = document.createElement("td");
+    const bar = document.createElement("div");
+    bar.className = "timeline-bar";
+    bar.dataset.profileId = profile.profile_id;
+    buildTimelineBarContent(
+      bar,
+      profile,
+      getRowWarnings(panel._entry, profile),
+      activeOverrides,
+      enabledIds,
+      history,
+    );
+    timelineCell.append(bar);
+    row.append(timelineCell);
 
     const actionsCell = document.createElement("td");
+    actionsCell.className = "col-actions";
     const group = document.createElement("div");
     group.className = "actions";
     const isOverrideOpen = panel._openOverrideId === profile.profile_id;
-    const overrideBtn = panel._button(
-      "Edit",
+    const overrideBtn = createIconButton(
+      ICON_GEAR,
+      `Edit ${profile.profile_id}`,
       () => {
         panel._openOverrideId = isOverrideOpen ? null : profile.profile_id;
         panel._render();
@@ -130,11 +852,17 @@ export function renderPriorities(panel, content) {
     }
     group.append(
       overrideBtn,
-      panel._button("Up", () => panel._move(index, -1), index === 0),
-      panel._button(
-        "Down",
+      createIconButton(
+        ICON_UP,
+        `Move ${profile.profile_id} up`,
+        () => panel._move(index, -1),
+        panel._loading || index === 0,
+      ),
+      createIconButton(
+        ICON_DOWN,
+        `Move ${profile.profile_id} down`,
         () => panel._move(index, 1),
-        index === panel._entry.devices.length - 1,
+        panel._loading || index === devices.length - 1,
       ),
     );
     actionsCell.append(group);
@@ -144,7 +872,7 @@ export function renderPriorities(panel, content) {
     if (isOverrideOpen) {
       const subRow = document.createElement("tr");
       const subCell = document.createElement("td");
-      subCell.colSpan = 3;
+      subCell.colSpan = 2;
       const menu = document.createElement("div");
       menu.className = "override-submenu";
 
@@ -171,9 +899,8 @@ export function renderPriorities(panel, content) {
         opt.textContent = optDef.label;
         durationSelect.append(opt);
       }
-      const currentDuration =
+      durationSelect.value =
         panel._overrideDurations[profile.profile_id] ?? "30";
-      durationSelect.value = currentDuration;
       durationSelect.disabled = panel._loading;
       durationSelect.addEventListener("change", () => {
         panel._overrideDurations[profile.profile_id] = durationSelect.value;
@@ -187,21 +914,13 @@ export function renderPriorities(panel, content) {
         panel._setDeviceOverride(profile, enable, hours);
       };
 
-      const onBtn = panel._button(
-        "On",
-        () => applyOverride(true),
-        panel._loading,
-      );
-      const offBtn = panel._button(
-        "Off",
-        () => applyOverride(false),
-        panel._loading,
-      );
+      const onBtn = panel._button("On", () => applyOverride(true), panel._loading);
+      const offBtn = panel._button("Off", () => applyOverride(false), panel._loading);
       const removeBtn = panel._button(
         "Remove",
         () => {
           panel._openOverrideId = null;
-          const nextDevices = panel._entry.devices.filter((_, i) => i !== index);
+          const nextDevices = devices.filter((_, i) => i !== index);
           panel._saveDevices(
             nextDevices,
             `${profile.profile_id} removed from priorities.`,
@@ -217,14 +936,30 @@ export function renderPriorities(panel, content) {
     }
   });
 
-  table.append(body);
-  card.append(table);
+  // Shared time axis row aligned with timeline column
+  const axisRow = document.createElement("tr");
+  const axisCell = document.createElement("td");
+  axisCell.className = "timeline-axis-cell";
+  const axisEl = document.createElement("div");
+  axisEl.id = "timeline-axis";
+  axisEl.className = "timeline-axis";
+  renderTimeAxis(axisEl, history.window_start, history.window_end);
+  axisCell.append(axisEl);
+  const axisSpacer = document.createElement("td");
+  axisSpacer.className = "timeline-axis-cell";
+  axisRow.append(axisCell, axisSpacer);
+  body.append(axisRow);
 
-  const usedIds = new Set((panel._entry.devices || []).map((d) => d.profile_id));
+  table.append(body);
+  tableCard.append(table);
+
+  // Add preset bar
+  const usedIds = new Set(devices.map((d) => d.profile_id));
   const addablePresets = availablePresets.filter((id) => !usedIds.has(id));
   const addBar = document.createElement("div");
   addBar.className = "actions";
-  addBar.style.marginTop = "14px";
+  addBar.style.marginTop = "12px";
+  addBar.style.flexWrap = "wrap";
   const addSelect = document.createElement("select");
   addSelect.setAttribute("aria-label", "Preset to add");
   for (const optionId of addablePresets) {
@@ -241,7 +976,7 @@ export function renderPriorities(panel, content) {
       if (!presetId) return;
       const meta = presetMeta.get(presetId) || {};
       const nextDevices = [
-        ...(panel._entry.devices || []),
+        ...devices,
         {
           profile_id: presetId,
           device_group_id: meta.group_id || presetId,
@@ -259,7 +994,26 @@ export function renderPriorities(panel, content) {
     hint.textContent = "All presets are already in the priority list.";
     addBar.append(hint);
   }
-  card.append(addBar);
+  tableCard.append(addBar);
 
-  content.append(card);
+  // Right: single-column instant values
+  const instantCard = document.createElement("section");
+  instantCard.className = "card instant-values-card";
+  const instantHeading = document.createElement("h2");
+  instantHeading.textContent = "Instant Values";
+  const instantList = document.createElement("dl");
+  instantList.id = "instant-values-list";
+  instantList.className = "instant-values-list";
+  renderInstantValues(instantList, panel._entry);
+  instantCard.append(instantHeading, instantList);
+
+  topGrid.append(tableCard, instantCard);
+  content.append(topGrid);
+
+  // Bottom full-width charts section
+  const chartsSection = document.createElement("div");
+  chartsSection.id = "priorities-charts";
+  chartsSection.className = "priorities-charts-section";
+  renderHistoryCharts(chartsSection, history, panel._entry);
+  content.append(chartsSection);
 }

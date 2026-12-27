@@ -161,7 +161,7 @@ def _nest_debit_controllers(settings: dict[str, Any]) -> dict[str, Any]:
 
     weighted_keys = {"debit_mean_weight"}
     pid_keys = {k for k in algorithm if k.startswith("pid_")}
-    debit_strategy = algorithm.get("debit_strategy", "weighted")
+    debit_strategy = algorithm.get("debit_strategy", "pid")
     controller_top_keys = {"debit_strategy", "debit_precision_digits"}
 
     new_algorithm = {

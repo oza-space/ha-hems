@@ -21,6 +21,8 @@ POWER_SENSOR_KEYS = (
     "battery_charging_power",
     "battery_discharging_power",
 )
+OPTIONAL_POWER_SENSOR_KEYS = ("solar_production_power",)
+ALL_POWER_SENSOR_KEYS = POWER_SENSOR_KEYS + OPTIONAL_POWER_SENSOR_KEYS
 POWER_UNIT_SCALES = {
     "W": 0.001,
     "kW": 1.0,
@@ -28,7 +30,7 @@ POWER_UNIT_SCALES = {
 AUTO_POWER_UNIT = "auto"
 VALID_POWER_UNITS = (AUTO_POWER_UNIT, "W", "kW")
 DEFAULT_POWER_UNIT = AUTO_POWER_UNIT
-DEFAULT_POWER_UNITS = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
+DEFAULT_POWER_UNITS = {key: DEFAULT_POWER_UNIT for key in ALL_POWER_SENSOR_KEYS}
 _DETECTED_POWER_UNIT_SCALES = {
     "mW": 0.000001,
     "W": 0.001,
@@ -52,7 +54,11 @@ DEFAULT_SENSOR_ENTITIES = {
     "battery_charging_power": "sensor.tpj2bm207x_battery_charging_power",
     "battery_discharging_power": "sensor.tpj2bm207x_battery_discharging_power",
     "state_of_charge": "sensor.tpj2bm207x_state_of_charge",
+    "solar_production_power": None,
 }
+REQUIRED_SENSOR_ENTITIES = tuple(
+    key for key in DEFAULT_SENSOR_ENTITIES if key not in OPTIONAL_POWER_SENSOR_KEYS
+)
 
 DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS = 300.0
 
@@ -220,7 +226,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not isinstance(algorithm, Mapping):
         raise SettingsConfigurationError("Algorithm settings must be an object.")
 
-    missing_sensor_fields = set(DEFAULT_SENSOR_ENTITIES) - set(sensor_entities)
+    missing_sensor_fields = set(REQUIRED_SENSOR_ENTITIES) - set(sensor_entities)
     missing_algorithm_fields = {
         item.name for item in fields(AlgorithmConfig)
     } - set(algorithm)
@@ -233,6 +239,16 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
             if partial:
                 continue
             raise SettingsConfigurationError(f"Unknown sensor entity setting: {key}.")
+        if key in OPTIONAL_POWER_SENSOR_KEYS:
+            if entity_id is None or (isinstance(entity_id, str) and not entity_id.strip()):
+                normalized_entities[key] = None
+                continue
+            if not isinstance(entity_id, str):
+                raise SettingsConfigurationError(
+                    f"Sensor entity {key} must be an entity ID or null."
+                )
+            normalized_entities[key] = entity_id.strip()
+            continue
         if not isinstance(entity_id, str) or not entity_id.strip():
             raise SettingsConfigurationError(
                 f"Sensor entity {key} must be a non-empty entity ID."
@@ -270,7 +286,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if "power_units" in value:
         power_units = value["power_units"]
     elif partial:
-        power_units = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
+        power_units = {key: DEFAULT_POWER_UNIT for key in ALL_POWER_SENSOR_KEYS}
     else:
         raise SettingsConfigurationError("Settings are missing required fields.")
 
@@ -281,7 +297,7 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not partial and missing_power_unit_fields:
         raise SettingsConfigurationError("Settings are missing required fields.")
 
-    normalized_power_units = {key: DEFAULT_POWER_UNIT for key in POWER_SENSOR_KEYS}
+    normalized_power_units = {key: DEFAULT_POWER_UNIT for key in ALL_POWER_SENSOR_KEYS}
     for key, unit in power_units.items():
         if key not in normalized_power_units:
             if partial:

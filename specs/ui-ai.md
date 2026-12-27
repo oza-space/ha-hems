@@ -77,7 +77,7 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 - Initializes `_dryRunInputs` once per `entry_id` with `extra_load_kw = 0`, `battery_soc_percent` from live HA SOC (fallback `50`), current local date, and `test_time_hours = 0`.
 - Resets day simulation results when `entry_id` or `JSON.stringify({ devices, settings })` changes.
 - **Two-column layout** (collapses to 1 column at `max-width: 960px`):
-  - Left column: `#dry-run-devices` table (`Priority`, `Device profile`, `Group`, `Power (kW)`, `Preview`), power looked up from `variable_groups` presets; active rows use `.simulated-enabled-row`.
+  - Left column: `#dry-run-devices` table (`Priority`, `Device profile`, `Group`, `Power (kW)`), power looked up from `variable_groups` presets; active rows use `.simulated-enabled-row`.
   - Right column:
     - Full-day weather selector (`clear`, `slightly_cloudy`, `cloudy`, `partly_cloudy`) + **Simulate full day** button (`hems/simulate_day`).
     - `#day-simulation-results`: sunset cutoff text + inline SVG chart (`viewBox="0 0 900 220"`, solar production polyline in `--primary-color`, debit controller polyline in `--warning-color`, vertical cursor line `[data-role="cursor"]` in `--error-color`).

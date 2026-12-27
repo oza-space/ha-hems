@@ -184,6 +184,36 @@ class TestSettingsValidation(unittest.TestCase):
                 {"sensor_entities": {"sun": "sun.legacy"}},
             )
 
+    def test_optional_solar_production_power_sensor_validation(self) -> None:
+        settings = default_settings()
+        self.assertIsNone(settings["sensor_entities"]["solar_production_power"])
+        self.assertEqual(settings["power_units"]["solar_production_power"], "auto")
+
+        # Existing configs missing solar_production_power remain valid even with partial=False.
+        del settings["sensor_entities"]["solar_production_power"]
+        del settings["power_units"]["solar_production_power"]
+        loaded = validate_settings(settings, partial=False)
+        self.assertIsNone(loaded["sensor_entities"]["solar_production_power"])
+        self.assertEqual(loaded["power_units"]["solar_production_power"], "auto")
+
+        # Blank string normalizes to None; valid entity ID is stripped.
+        settings["sensor_entities"]["solar_production_power"] = "   "
+        self.assertIsNone(
+            validate_settings(settings)["sensor_entities"]["solar_production_power"]
+        )
+        settings["sensor_entities"]["solar_production_power"] = "  sensor.pv_power  "
+        settings["power_units"]["solar_production_power"] = "kW"
+        validated = validate_settings(settings)
+        self.assertEqual(
+            validated["sensor_entities"]["solar_production_power"], "sensor.pv_power"
+        )
+        self.assertEqual(validated["power_units"]["solar_production_power"], "kW")
+
+        # Invalid unit is rejected.
+        settings["power_units"]["solar_production_power"] = "MW"
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(settings)
+
 
 class TestResolveCoordinates(unittest.TestCase):
     def test_prefers_explicit_settings_coordinates(self) -> None:
