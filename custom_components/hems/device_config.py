@@ -272,35 +272,27 @@ def update_overrides_for_group_changes(
     deleted_group_ids: set[str],
     deleted_preset_ids: set[str],
     renamed_groups: dict[str, str],
+    renamed_profile_ids: dict[str, str] | None = None,
 ) -> list[DeviceOverride]:
     """Rename or prune overrides to stay consistent with group/preset edits."""
+    profile_renames = renamed_profile_ids or {}
     rewritten: list[dict[str, Any]] = []
     for override in overrides:
         group_id = str(override.get("device_group_id") or "")
         profile_id = override.get("profile_id")
         if group_id in deleted_group_ids:
             continue
-        if isinstance(profile_id, str) and (
-            profile_id in deleted_preset_ids
-            or any(profile_id.startswith(f"{gid}_") for gid in deleted_group_ids)
-        ):
+        if isinstance(profile_id, str) and profile_id in deleted_preset_ids:
             continue
 
         new_override = dict(override)
-        for old_id, new_id in renamed_groups.items():
-            if group_id == old_id:
-                new_override["device_group_id"] = new_id
-            elif group_id.startswith(f"{old_id}_"):
-                new_override["device_group_id"] = (
-                    f"{new_id}_{group_id[len(old_id) + 1:]}"
-                )
-            if isinstance(profile_id, str):
-                if profile_id == old_id:
-                    new_override["profile_id"] = new_id
-                elif profile_id.startswith(f"{old_id}_"):
-                    new_override["profile_id"] = (
-                        f"{new_id}_{profile_id[len(old_id) + 1:]}"
-                    )
+        if group_id in renamed_groups:
+            new_override["device_group_id"] = renamed_groups[group_id]
+        if isinstance(profile_id, str):
+            if profile_id in profile_renames:
+                new_override["profile_id"] = profile_renames[profile_id]
+            elif profile_id in renamed_groups:
+                new_override["profile_id"] = renamed_groups[profile_id]
         rewritten.append(new_override)
 
     valid_overrides, _warnings = filter_valid_device_overrides(rewritten, profiles)
@@ -388,26 +380,6 @@ def build_preset_power_map(
             if math.isfinite(value) and value >= 0:
                 power_by_id[format_preset_id(group_id, preset_name)] = value
     return power_by_id
-
-
-def parse_preset_id(
-    preset_id: str, variable_groups: Iterable[Mapping[str, Any]]
-) -> tuple[str, str] | None:
-    """Parse `<deviceId>_<name>` against configured groups, returning `(deviceId, name)` or None."""
-    for group in variable_groups:
-        group_id = get_group_id(group)
-        if not group_id:
-            continue
-        presets = group.get("presets", [])
-        if not isinstance(presets, Iterable) or isinstance(presets, (str, bytes)):
-            continue
-        for preset in presets:
-            if not isinstance(preset, Mapping):
-                continue
-            preset_name = str(preset.get("name") or "").strip()
-            if preset_name and format_preset_id(group_id, preset_name) == preset_id:
-                return group_id, preset_name
-    return None
 
 
 def get_variable_groups(options: Mapping[str, Any]) -> list[VariableDeviceGroup]:

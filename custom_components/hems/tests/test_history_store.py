@@ -195,14 +195,14 @@ class TestHemsHistoryStore(unittest.TestCase):
         self.assertEqual(snap["intervals"]["spanning"], [{"start": cutoff, "end": now}])
         self.assertEqual(snap["coverage"], [{"start": cutoff, "end": now, "status": "ok"}])
 
-    def test_rename_group_prefixes_migrates_interval_keys(self) -> None:
+    def test_rename_profile_ids_migrates_interval_keys(self) -> None:
         store = HemsHistoryStore(object(), "entry-1")
         store.intervals = {
             "car_1": [{"start": 100, "end": 200}],
             "car_2": [{"start": 300, "end": 400}],
             "boiler_on": [{"start": 100, "end": 500}],
         }
-        changed = store.rename_group_prefixes({"car": "ev"})
+        changed = store.rename_profile_ids({"car_1": "ev_1", "car_2": "ev_2"})
         self.assertTrue(changed)
         self.assertEqual(
             set(store.intervals.keys()),

@@ -21,8 +21,8 @@ from .device_config import (
     DeviceProfile,
     VariableDeviceGroup,
     filter_valid_device_overrides,
+    format_preset_id,
     get_group_id,
-    parse_preset_id,
 )
 from .settings import SettingsConfigurationError, get_settings, validate_settings
 
@@ -188,9 +188,18 @@ def _save_yaml_sync(
     }
     if settings is not None:
         payload["settings"] = _nest_debit_controllers(settings)
+    serialized_devices: list[dict[str, Any]] = []
+    for device in devices:
+        entry = dict(device)
+        p_id = str(entry.get("profile_id") or "").strip()
+        g_id = str(entry.get("device_group_id") or "").strip()
+        p_name = str(entry.get("preset_name") or "").strip()
+        if p_id and g_id and p_name and format_preset_id(g_id, p_name) == p_id:
+            entry.pop("preset_name", None)
+        serialized_devices.append(entry)
     payload["devices"] = {
         "variable_groups": variable_groups,
-        "priorities": devices,
+        "priorities": serialized_devices,
     }
     if device_overrides is not None:
         payload["device_overrides"] = list(device_overrides)
@@ -199,6 +208,33 @@ def _save_yaml_sync(
     content = yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
     tmp_path.write_text(content, encoding="utf-8")
     os.replace(tmp_path, path)
+
+
+def _infer_preset_from_groups(
+    profile_id: str,
+    group_id: str,
+    variable_groups: list[dict[str, Any]],
+) -> tuple[str, str] | None:
+    """Resolve (device_group_id, preset_name) from configured groups using exact composite ID matching."""
+    candidate_groups = variable_groups
+    if group_id:
+        matching_groups = [g for g in variable_groups if get_group_id(g) == group_id]
+        if matching_groups:
+            candidate_groups = matching_groups
+    for group in candidate_groups:
+        g_id = get_group_id(group)
+        if not g_id:
+            continue
+        presets = group.get("presets", [])
+        if not isinstance(presets, list):
+            continue
+        for preset in presets:
+            if not isinstance(preset, dict):
+                continue
+            p_name = str(preset.get("name") or "").strip()
+            if p_name and format_preset_id(g_id, p_name) == profile_id:
+                return g_id, p_name
+    return None
 
 
 def _normalize_device_lenient(
@@ -210,26 +246,25 @@ def _normalize_device_lenient(
     profile_id = str(item.get("profile_id") or f"unknown_{index + 1}").strip()
     raw_group_id = item.get("device_group_id")
     raw_preset_name = item.get("preset_name")
-    parsed = (
-        parse_preset_id(profile_id, variable_groups)
-        if variable_groups
-        and (
-            not isinstance(raw_group_id, str)
-            or not raw_group_id.strip()
-            or not isinstance(raw_preset_name, str)
-            or not raw_preset_name.strip()
-        )
+    explicit_group_id = (
+        raw_group_id.strip()
+        if isinstance(raw_group_id, str) and raw_group_id.strip()
+        else ""
+    )
+    explicit_preset_name = (
+        raw_preset_name.strip()
+        if isinstance(raw_preset_name, str) and raw_preset_name.strip()
+        else ""
+    )
+
+    inferred = (
+        _infer_preset_from_groups(profile_id, explicit_group_id, variable_groups)
+        if variable_groups and (not explicit_group_id or not explicit_preset_name)
         else None
     )
-    if isinstance(raw_group_id, str) and raw_group_id.strip():
-        group_id = raw_group_id.strip()
-    else:
-        group_id = parsed[0] if parsed is not None else profile_id
 
-    if isinstance(raw_preset_name, str) and raw_preset_name.strip():
-        preset_name = raw_preset_name.strip()
-    else:
-        preset_name = parsed[1] if parsed is not None else ""
+    group_id = explicit_group_id or (inferred[0] if inferred is not None else profile_id)
+    preset_name = explicit_preset_name or (inferred[1] if inferred is not None else "")
 
     return {
         "profile_id": profile_id,

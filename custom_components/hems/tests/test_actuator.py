@@ -23,7 +23,6 @@ from hems.device_config import (
     DeviceConfigurationError,
     format_preset_id,
     get_variable_groups,
-    parse_preset_id,
     validate_device_profiles,
     validate_device_profiles_against_groups,
     validate_variable_groups,
@@ -135,32 +134,6 @@ class TestVariableDeviceGroups(unittest.TestCase):
     def test_composite_id_roundtrip(self) -> None:
         cid = format_preset_id("car", "car1")
         self.assertEqual(cid, "car_car1")
-
-    def test_parse_preset_id_exact_pair_lookup_with_prefix_collision(self) -> None:
-        groups = [
-            {
-                "deviceId": "ev",
-                "presets": [
-                    {"name": "off", "actions": []},
-                    {"name": "6a", "max_power_kw": 1.4, "actions": []},
-                ],
-            },
-            {
-                "deviceId": "ev_charger",
-                "presets": [
-                    {"name": "off", "actions": []},
-                    {"name": "10a", "max_power_kw": 2.3, "actions": []},
-                ],
-            },
-        ]
-        self.assertEqual(parse_preset_id("ev_6a", groups), ("ev", "6a"))
-        self.assertEqual(
-            parse_preset_id("ev_charger_10a", groups), ("ev_charger", "10a")
-        )
-        self.assertEqual(
-            parse_preset_id("ev_charger_off", groups), ("ev_charger", "off")
-        )
-        self.assertIsNone(parse_preset_id("ev_unknown", groups))
 
     def test_legacy_config_returns_empty_groups(self) -> None:
         self.assertEqual(get_variable_groups({}), [])
