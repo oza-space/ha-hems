@@ -169,7 +169,6 @@ export const PANEL_STYLES = `
   .success { color: var(--success-color, var(--primary-color)); background: var(--secondary-background-color); background: color-mix(in srgb, var(--success-color, var(--primary-color)) 12%, transparent); }
   .muted { color: var(--secondary-text-color); }
   .status { margin-bottom: 16px; }
-  .status strong { font-size: 1.1rem; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 11px 8px; border-bottom: 1px solid var(--divider-color); text-align: left; }
   th { color: var(--secondary-text-color); font-weight: 500; }

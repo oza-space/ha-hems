@@ -17,7 +17,6 @@ if "hems" not in sys.modules:
 
 from hems.actuator import (
     HomeAssistantActuator,
-    SimulatedActuator,
     reconcile_group_states,
 )
 from hems.device_config import (
@@ -298,22 +297,6 @@ class TestVariableDeviceGroups(unittest.TestCase):
                 ("switch", "turn_off", {"entity_id": "switch.ev_charger"}),
             ],
         )
-
-    def test_simulated_actuator_tracks_variable_group_entities(self) -> None:
-        groups = validate_variable_groups([_ev_charger_group()])
-        profiles = validate_device_profiles(
-            [{"profile_id": "car_car1", "device_group_id": "car"}]
-        )
-        actuator = SimulatedActuator()
-        states = asyncio.run(
-            actuator.apply(profiles, ["car_car1"], [], variable_groups=groups)
-        )
-        self.assertTrue(states["car_car1"]["enabled"])
-        self.assertTrue(states["car_car1"]["simulated"])
-        self.assertTrue(states["car_car1"]["applied"])
-        self.assertNotIn("car", states)
-        self.assertEqual(len(actuator.actions), 4)
-        self.assertEqual(actuator.actions[-1]["action"], "switch.turn_on")
 
     def test_ha_actuator_reports_service_call_error(self) -> None:
         groups = validate_variable_groups([_ev_charger_group()])

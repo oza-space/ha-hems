@@ -464,13 +464,6 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             self.update_overrides(overrides)
             await self._apply_group_action_unlocked(profile_id, enabled)
 
-    async def async_apply_manual_action(
-        self, profile_id: str, enabled: bool
-    ) -> None:
-        """Execute an immediate manual on/off action for a profile's group under the update lock."""
-        async with self._update_lock:
-            await self._apply_group_action_unlocked(profile_id, enabled)
-
     def _reconcile_startup_state(self) -> None:
         """Infer active presets from live HA entity states, retrying unavailable groups."""
         if self._pending_reconcile_group_ids is None:

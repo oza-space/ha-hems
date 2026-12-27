@@ -264,8 +264,6 @@ class HemsHistoryStore:
         enabled_profile_ids: Iterable[str],
         coverage_status: str | None,
         sample_values: Mapping[str, float | None] | None = None,
-        *,
-        force_sample: bool = False,
     ) -> bool:
         """Record coverage, preset enablement transitions, and optional 1-min sample."""
         now_i = int(now_ts)
@@ -286,8 +284,7 @@ class HemsHistoryStore:
                     int(self.samples[-1]["t"]) if self.samples else None
                 )
                 if (
-                    force_sample
-                    or last_sample_ts is None
+                    last_sample_ts is None
                     or now_i - last_sample_ts >= SAMPLE_INTERVAL_SECONDS
                 ):
                     self.samples.append(

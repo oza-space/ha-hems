@@ -20,7 +20,6 @@ from .device_config import (
     DeviceOverride,
     DeviceProfile,
     VariableDeviceGroup,
-    default_device_profiles,
     filter_valid_device_overrides,
     get_group_id,
     parse_group_profile_id,
@@ -363,7 +362,7 @@ async def async_load_or_migrate_device_config(
             if isinstance(d, dict)
         ]
     else:
-        devices = [dict(p) for p in default_device_profiles()]
+        devices = []
 
     if "variable_groups" in options and isinstance(options["variable_groups"], list):
         variable_groups = [
