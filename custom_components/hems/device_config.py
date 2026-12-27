@@ -402,13 +402,6 @@ def parse_preset_id(
     return None
 
 
-def parse_group_profile_id(
-    profile_id: str, variable_groups: Iterable[Mapping[str, Any]]
-) -> tuple[str, str] | None:
-    """Parse a profile ID using configured variable device groups."""
-    return parse_preset_id(profile_id, variable_groups)
-
-
 def get_variable_groups(options: Mapping[str, Any]) -> list[VariableDeviceGroup]:
     """Return configured Variable Device Groups, or an empty list for legacy configs."""
     if "variable_groups" not in options:
@@ -574,7 +567,7 @@ def validate_device_profiles_against_groups(
 
     for profile in profiles:
         pid = profile["profile_id"]
-        parsed = parse_group_profile_id(pid, variable_groups)
+        parsed = parse_preset_id(pid, variable_groups)
         if parsed is None:
             _LOGGER.warning(
                 "Priority list references unknown preset '%s'.",

@@ -241,7 +241,7 @@ class HemsEngine:
                 devices_to_enable.append(profile_id)
                 device_to_add_found = True
 
-        if not device_to_add_found and weighted_debit_kw >= 0:
+        if not device_to_add_found:
             self._adjust_variable_power_mode(
                 candidate_profiles, devices_to_enable, weighted_debit_kw
             )

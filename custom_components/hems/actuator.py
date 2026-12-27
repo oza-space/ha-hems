@@ -13,7 +13,7 @@ from .device_config import (
     GroupPreset,
     VariableDeviceGroup,
     get_group_id,
-    parse_group_profile_id,
+    parse_preset_id,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def _resolve_group_transitions(
     prev_by_group: dict[str, GroupPreset] = {}
 
     for pid in previous_enabled_profile_ids:
-        parsed = parse_group_profile_id(pid, variable_groups)
+        parsed = parse_preset_id(pid, variable_groups)
         if parsed is None:
             continue
         group_id, preset_name = parsed
@@ -62,7 +62,7 @@ def _resolve_group_transitions(
             prev_by_group[group_id] = preset
 
     for pid in enabled_profile_ids:
-        parsed = parse_group_profile_id(pid, variable_groups)
+        parsed = parse_preset_id(pid, variable_groups)
         if parsed is None:
             continue
         group_id, preset_name = parsed
@@ -138,7 +138,7 @@ def reconcile_group_states(
     profiles_by_group_and_preset: dict[tuple[str, str], str] = {}
     for profile in profiles:
         pid = profile["profile_id"]
-        parsed = parse_group_profile_id(pid, variable_groups)
+        parsed = parse_preset_id(pid, variable_groups)
         if parsed is not None:
             profiles_by_group_and_preset[parsed] = pid
 
@@ -218,7 +218,7 @@ class HomeAssistantActuator(Actuator):
             pid = profile["profile_id"]
             gid = profile.get("device_group_id")
             if not gid and variable_groups:
-                parsed = parse_group_profile_id(pid, variable_groups)
+                parsed = parse_preset_id(pid, variable_groups)
                 if parsed is not None:
                     gid = parsed[0]
             state: dict[str, Any] = {
