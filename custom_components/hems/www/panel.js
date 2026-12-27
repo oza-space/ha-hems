@@ -104,20 +104,10 @@ class HemsPanel extends HTMLElement {
     );
   }
 
-  async _load({ preserveDryRun = false } = {}) {
+  async _load() {
     if (!this._hass || this._loading) {
       return;
     }
-    const previousEntryId = this._selectedEntryId;
-    const previousEntry = this._entry;
-    const previousConfigSignature = previousEntry
-      ? JSON.stringify({
-          devices: previousEntry.devices,
-          variable_groups: previousEntry.variable_groups,
-          settings: previousEntry.settings,
-        })
-      : "";
-    const previousError = this._error;
     let loaded = false;
     this._loading = true;
     try {
@@ -134,34 +124,9 @@ class HemsPanel extends HTMLElement {
       this._error = error.message || "Could not load Home Energy Management System settings.";
     } finally {
       this._loading = false;
-      const currentEntry = this._entry;
-      const currentConfigSignature = currentEntry
-        ? JSON.stringify({
-            devices: currentEntry.devices,
-            variable_groups: currentEntry.variable_groups,
-            settings: currentEntry.settings,
-          })
-        : "";
-      const canPreserveDryRun =
-        preserveDryRun &&
-        loaded &&
-        this._activeTab === "dry-run" &&
-        previousEntryId === this._selectedEntryId &&
-        previousError === this._error;
-      if (canPreserveDryRun) {
-        if (previousConfigSignature !== currentConfigSignature) {
-          this._dryRunConfigSignature = currentConfigSignature;
-          this._daySimulationResult = null;
-          this._daySimulationError = "";
-          this._daySimulationIndex = 0;
-          this._stopDaySimulationPlayback();
-          this._render();
-        }
-      } else {
-        this._render();
-        if (loaded && this._activeTab === "priorities" && this._selectedEntryId) {
-          this._fetchHistory(this._selectedEntryId, { force: true });
-        }
+      this._render();
+      if (loaded && this._activeTab === "priorities" && this._selectedEntryId) {
+        this._fetchHistory(this._selectedEntryId, { force: true });
       }
     }
   }

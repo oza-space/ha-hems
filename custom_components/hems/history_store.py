@@ -91,7 +91,6 @@ class HemsHistoryStore:
         self.samples: list[dict[str, int | float | None]] = []
         self.intervals: dict[str, list[dict[str, int | None]]] = {}
         self.coverage: list[dict[str, Any]] = []
-        self._dirty = False
 
     def _serialize(self) -> dict[str, Any]:
         return {
@@ -101,7 +100,6 @@ class HemsHistoryStore:
         }
 
     def _schedule_save(self) -> None:
-        self._dirty = True
         self._store.async_delay_save(self._serialize, SAVE_DELAY_SECONDS)
 
     def _last_known_timestamp(self) -> int | None:
@@ -186,7 +184,6 @@ class HemsHistoryStore:
     async def async_save(self) -> None:
         """Persist history immediately to disk."""
         await self._store.async_save(self._serialize())
-        self._dirty = False
 
     def close_open(self, now_ts: int, *, schedule_save: bool = True) -> bool:
         """Close all open coverage and interval segments at now_ts."""

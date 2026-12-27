@@ -18,7 +18,7 @@ if "hems" not in sys.modules:
 from hems.actuator import (
     HomeAssistantActuator,
     SimulatedActuator,
-    reconcile_enabled_profile_ids,
+    reconcile_group_states,
 )
 from hems.device_config import (
     DeviceConfigurationError,
@@ -361,7 +361,7 @@ class TestStartupReconciliation(unittest.TestCase):
             }
         )
         self.assertEqual(
-            reconcile_enabled_profile_ids(hass, profiles, groups),
+            reconcile_group_states(hass, profiles, groups)[0],
             ["car_car2"],
         )
 
@@ -378,7 +378,7 @@ class TestStartupReconciliation(unittest.TestCase):
                 "switch.ev_charger_single_phase": "on",
             }
         )
-        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), [])
+        self.assertEqual(reconcile_group_states(hass, profiles, groups)[0], [])
 
     def test_reconcile_prefers_most_specific_preset_and_skips_ties(self) -> None:
         groups = validate_variable_groups(
@@ -457,7 +457,7 @@ class TestStartupReconciliation(unittest.TestCase):
             }
         )
         with self.assertLogs("hems.actuator", level="WARNING"):
-            result = reconcile_enabled_profile_ids(hass, profiles, groups)
+            result, _pending = reconcile_group_states(hass, profiles, groups)
         self.assertEqual(result, ["pump_high"])
 
     def test_reconcile_detects_active_climate_turn_on(self) -> None:
@@ -493,9 +493,9 @@ class TestStartupReconciliation(unittest.TestCase):
             [{"profile_id": "floor_on", "device_group_id": "floor"}]
         )
         hass = FakeHass({"climate.bath": "heat"})
-        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), ["floor_on"])
+        self.assertEqual(reconcile_group_states(hass, profiles, groups)[0], ["floor_on"])
         hass.states.set("climate.bath", "off")
-        self.assertEqual(reconcile_enabled_profile_ids(hass, profiles, groups), [])
+        self.assertEqual(reconcile_group_states(hass, profiles, groups)[0], [])
 
 
 if __name__ == "__main__":

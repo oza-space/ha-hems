@@ -23,7 +23,6 @@ from .engine import (
 from .actuator import (
     Actuator,
     HomeAssistantActuator,
-    SimulatedActuator,
     reconcile_group_states,
 )
 from .const import (
@@ -245,10 +244,14 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             await self.async_request_refresh()
 
         entities = self.settings["sensor_entities"]
-        tracked_entities = [entities[key] for key in self._TRACKED_SENSOR_KEYS]
+        tracked_entities = [
+            entities[key] for key in self._TRACKED_SENSOR_KEYS if entities.get(key)
+        ]
         solar_entity = entities.get("solar_production_power")
         if solar_entity:
             tracked_entities.append(solar_entity)
+        if not tracked_entities:
+            return
         self.config_entry.async_on_unload(
             async_track_state_change_event(
                 self.hass,
@@ -257,19 +260,10 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             )
         )
 
-    def getSensorValue(self, sensorId, scale) -> float | None:
-        """Read a numeric sensor value and apply scale, or return None if unavailable."""
-        sensor = self.hass.states.get(sensorId)
-        if sensor is None or sensor.state in ("unknown", "unavailable"):
-            return None
-        try:
-            value = float(sensor.state)
-        except (TypeError, ValueError):
-            return None
-        return value * scale
-
-    def getSocSensorPercent(self, sensorId: str) -> float | None:
+    def getSocSensorPercent(self, sensorId: str | None) -> float | None:
         """Read a battery state-of-charge sensor and auto-detect its scale to percent."""
+        if not sensorId:
+            return None
         sensor = self.hass.states.get(sensorId)
         if sensor is None or sensor.state in ("unknown", "unavailable"):
             return None
@@ -283,9 +277,11 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         return value * scale
 
     def getPowerSensorValueKw(
-        self, sensorId: str, configured_unit: str
+        self, sensorId: str | None, configured_unit: str
     ) -> float | None:
         """Read a power sensor and convert it to kW, or return None if unavailable."""
+        if not sensorId:
+            return None
         sensor = self.hass.states.get(sensorId)
         if sensor is None or sensor.state in ("unknown", "unavailable"):
             return None
@@ -362,7 +358,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             ),
         }
         missing = [
-            entities[key] for key, value in readings.items() if value is None
+            entities[key] or key for key, value in readings.items() if value is None
         ]
         partial: dict[str, float | None] = {
             "solar_production_kw": self._read_optional_solar_power(),
@@ -374,13 +370,6 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         if missing:
             return None, partial, missing
         return {k: v for k, v in readings.items() if v is not None}, partial, []
-
-    def _read_required_sensors(
-        self,
-    ) -> tuple[dict[str, float] | None, list[str]]:
-        """Read all required source sensors, returning (values, missing_entity_ids)."""
-        required, _partial, missing = self._read_all_sensors()
-        return required, missing
 
     def _fire_status_event(self, last_updated: datetime) -> None:
         """Broadcast current coordinator state on the Home Assistant event bus."""

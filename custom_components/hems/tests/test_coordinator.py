@@ -163,6 +163,19 @@ class FakeActuator:
         }
 
 
+def _test_settings() -> dict:
+    settings = default_settings()
+    settings["sensor_entities"] = {
+        "import_from_grid_power": "sensor.import_from_grid_power",
+        "export_to_grid_power": "sensor.export_to_grid_power",
+        "battery_charging_power": "sensor.battery_charging_power",
+        "battery_discharging_power": "sensor.battery_discharging_power",
+        "state_of_charge": "sensor.state_of_charge",
+        "solar_production_power": None,
+    }
+    return settings
+
+
 def _make_healthy_states(settings: dict) -> dict[str, FakeState]:
     entities = settings["sensor_entities"]
     return {
@@ -178,7 +191,7 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
     def _build_coordinator(
         self, timeout_seconds: float = 60.0
     ) -> tuple[HemsCoordinator, FakeHass, FakeActuator, dict]:
-        settings = default_settings()
+        settings = _test_settings()
         settings["sensor_unavailable_timeout_seconds"] = timeout_seconds
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
@@ -227,10 +240,8 @@ class TestCoordinatorSensorAvailability(unittest.TestCase):
         hass.states.set(soc_entity, "unavailable")
         hass.states.set(export_entity, "not-a-number")
 
-        self.assertIsNone(coordinator.getSensorValue(soc_entity, 1.0))
         self.assertIsNone(coordinator.getSocSensorPercent(soc_entity))
         self.assertIsNone(coordinator.getPowerSensorValueKw(export_entity, "auto"))
-        self.assertIsNone(coordinator.getSensorValue("sensor.does_not_exist", 1.0))
         self.assertIsNone(coordinator.getSocSensorPercent("sensor.does_not_exist"))
 
     def test_soc_sensor_scale_auto_detection(self) -> None:
@@ -318,7 +329,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
     def _build_multi_group_coordinator(
         self, *, use_simulated_actuator: bool = False
     ) -> tuple[HemsCoordinator, FakeHass, FakeActuator | SimulatedActuator]:
-        settings = default_settings()
+        settings = _test_settings()
         hass = FakeHass(_make_healthy_states(settings))
         entry = FakeConfigEntry()
         profiles = [
@@ -516,7 +527,7 @@ class TestCoordinatorManualActuation(unittest.TestCase):
 
 class TestCoordinatorStartupReconciliation(unittest.TestCase):
     def _build_coordinator(self) -> tuple[HemsCoordinator, FakeHass, FakeActuator]:
-        settings = default_settings()
+        settings = _test_settings()
         states = _make_healthy_states(settings)
         states["switch.car"] = FakeState("on")
         hass = FakeHass(states)
@@ -626,7 +637,7 @@ class TestCoordinatorStartupReconciliation(unittest.TestCase):
 
 class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
     def test_optional_solar_missing_does_not_warn_or_shed(self) -> None:
-        settings = default_settings()
+        settings = _test_settings()
         settings["sensor_entities"]["solar_production_power"] = "sensor.pv_power"
         settings["power_units"]["solar_production_power"] = "kW"
         settings["sensor_unavailable_timeout_seconds"] = 0.0

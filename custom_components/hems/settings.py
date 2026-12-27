@@ -61,12 +61,12 @@ def detect_soc_scale(
         return 100.0
     return 1.0
 
-DEFAULT_SENSOR_ENTITIES = {
-    "import_from_grid_power": "sensor.tpj2bm207x_import_from_grid_power",
-    "export_to_grid_power": "sensor.tpj2bm207x_export_to_grid_power",
-    "battery_charging_power": "sensor.tpj2bm207x_battery_charging_power",
-    "battery_discharging_power": "sensor.tpj2bm207x_battery_discharging_power",
-    "state_of_charge": "sensor.tpj2bm207x_state_of_charge",
+DEFAULT_SENSOR_ENTITIES: dict[str, str | None] = {
+    "import_from_grid_power": None,
+    "export_to_grid_power": None,
+    "battery_charging_power": None,
+    "battery_discharging_power": None,
+    "state_of_charge": None,
     "solar_production_power": None,
 }
 REQUIRED_SENSOR_ENTITIES = tuple(
@@ -258,6 +258,9 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
                     f"Sensor entity {key} must be an entity ID or null."
                 )
             normalized_entities[key] = entity_id.strip()
+            continue
+        if entity_id is None:
+            normalized_entities[key] = None
             continue
         if not isinstance(entity_id, str) or not entity_id.strip():
             raise SettingsConfigurationError(

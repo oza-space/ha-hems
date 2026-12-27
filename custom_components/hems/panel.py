@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from hashlib import sha256
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -48,16 +47,12 @@ from .settings import (
     options_with_settings,
 )
 
-_LOGGER = logging.getLogger(__name__)
-
 WS_GET_CONFIG = f"{DOMAIN}/get_config"
 WS_GET_HISTORY = f"{DOMAIN}/get_history"
-WS_REFRESH_STATUS = f"{DOMAIN}/refresh_status"
 WS_SAVE_DEVICES = f"{DOMAIN}/save_devices"
 WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
 WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
 WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
-WS_APPLY_ACTION = f"{DOMAIN}/apply_device_action"
 WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
 
 
@@ -75,12 +70,10 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     if not domain_data.get("commands_registered"):
         websocket_api.async_register_command(hass, websocket_get_config)
         websocket_api.async_register_command(hass, websocket_get_history)
-        websocket_api.async_register_command(hass, websocket_refresh_status)
         websocket_api.async_register_command(hass, websocket_save_devices)
         websocket_api.async_register_command(hass, websocket_save_variable_groups)
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
-        websocket_api.async_register_command(hass, websocket_apply_device_action)
         websocket_api.async_register_command(hass, websocket_simulate_day)
         domain_data["commands_registered"] = True
 
@@ -212,31 +205,6 @@ async def websocket_get_history(
         }
 
     connection.send_result(msg["id"], snapshot)
-
-
-@websocket_api.websocket_command(
-    {
-        probatio.Required("type"): WS_REFRESH_STATUS,
-        probatio.Required("entry_id"): str,
-    }
-)
-@websocket_api.require_admin
-@callback
-def websocket_refresh_status(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Request an immediate coordinator update for the selected entry."""
-    coordinator = _get_coordinators(hass).get(msg["entry_id"])
-    if coordinator is None:
-        connection.send_error(
-            msg["id"],
-            "entry_not_loaded",
-            "The selected integration entry is not loaded.",
-        )
-        return
-
-    hass.async_create_task(coordinator.async_request_refresh())
-    connection.send_result(msg["id"], {})
 
 
 @websocket_api.websocket_command(
@@ -497,13 +465,7 @@ async def websocket_save_settings(
         device_overrides=list(coordinator.device_overrides),
     )
     coordinator.settings = new_settings
-
-    domain_data = hass.data.setdefault(DOMAIN, {})
-    domain_data["reloading"] = True
-    try:
-        await hass.config_entries.async_reload(entry_id)
-    finally:
-        domain_data["reloading"] = False
+    await hass.config_entries.async_reload(entry_id)
 
     connection.send_result(msg["id"], {})
 
@@ -583,66 +545,6 @@ async def websocket_set_device_override(
         return
 
     hass.async_create_task(coordinator.async_request_refresh())
-    connection.send_result(msg["id"], {})
-
-
-@websocket_api.websocket_command(
-    {
-        probatio.Required("type"): WS_APPLY_ACTION,
-        probatio.Required("entry_id"): str,
-        probatio.Required("profile_id"): str,
-        probatio.Required("enabled"): bool,
-    }
-)
-@websocket_api.require_admin
-@websocket_api.async_response
-async def websocket_apply_device_action(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Execute the On or Off action for a device profile immediately."""
-    entry_id = msg.get("entry_id")
-    profile_id = msg.get("profile_id")
-    enabled = msg.get("enabled")
-    if (
-        not isinstance(entry_id, str)
-        or not isinstance(profile_id, str)
-        or not isinstance(enabled, bool)
-    ):
-        connection.send_error(
-            msg["id"],
-            "invalid_format",
-            "An entry, profile, and state are required.",
-        )
-        return
-
-    coordinator = _get_coordinators(hass).get(entry_id)
-    if coordinator is None:
-        connection.send_error(
-            msg["id"],
-            "entry_not_loaded",
-            "The selected integration entry is not loaded.",
-        )
-        return
-
-    profile = next(
-        (p for p in coordinator.profiles if p["profile_id"] == profile_id), None
-    )
-    if profile is None:
-        connection.send_error(
-            msg["id"], "profile_not_found", f"Profile '{profile_id}' not found."
-        )
-        return
-
-    _LOGGER.info(
-        "Manual action for %s: enabled=%s",
-        profile_id,
-        enabled,
-    )
-    try:
-        await coordinator.async_apply_manual_action(profile_id, enabled)
-    except DeviceConfigurationError as err:
-        connection.send_error(msg["id"], "profile_not_found", str(err))
-        return
     connection.send_result(msg["id"], {})
 
 
