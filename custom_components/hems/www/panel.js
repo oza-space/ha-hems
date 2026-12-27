@@ -515,10 +515,6 @@ class HemsPanel extends HTMLElement {
   }
 
   async _saveDevices(profiles, successMessage = "Device profiles saved.") {
-    return this._save(profiles, successMessage);
-  }
-
-  async _save(profiles, successMessage = "Device profiles saved.") {
     this._error = "";
     this._message = "";
     this._loading = true;
@@ -575,7 +571,7 @@ class HemsPanel extends HTMLElement {
       profiles[index + offset],
       profiles[index],
     ];
-    this._save(profiles);
+    this._saveDevices(profiles);
   }
 
   _button(label, action, disabled = false) {

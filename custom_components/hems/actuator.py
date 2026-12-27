@@ -86,58 +86,6 @@ def _resolve_group_transitions(
     return transitions
 
 
-class SimulatedActuator(Actuator):
-    """In-memory actuator that records intended states without calling HA services."""
-
-    def __init__(self) -> None:
-        self.states: dict[str, dict[str, Any]] = {}
-        self.actions: list[dict[str, Any]] = []
-
-    async def apply(
-        self,
-        profiles: list[DeviceProfile],
-        enabled_profile_ids: Iterable[str],
-        previous_enabled_profile_ids: Iterable[str],
-        variable_groups: list[VariableDeviceGroup] | None = None,
-    ) -> dict[str, dict[str, Any]]:
-        enabled_set = set(enabled_profile_ids)
-        prev_set = set(previous_enabled_profile_ids)
-        self.actions.clear()
-
-        transitions = (
-            _resolve_group_transitions(variable_groups, enabled_set, prev_set)
-            if variable_groups
-            else []
-        )
-        for group, prev_preset, active_preset in transitions:
-            gid = get_group_id(group)
-            target_preset = active_preset if active_preset is not None else (
-                group["presets"][0] if prev_preset is not None and group.get("presets") else None
-            )
-            if target_preset is not None:
-                for action_def in target_preset.get("actions", []):
-                    entity_id = action_def.get("target", {}).get("entity_id", "")
-                    self.actions.append(
-                        {
-                            "group_id": gid,
-                            "preset": target_preset["name"],
-                            "action": action_def.get("action", ""),
-                            "entity_id": entity_id,
-                            "data": dict(action_def.get("data", {})) if action_def.get("data") else {},
-                        }
-                    )
-
-        self.states = {
-            profile["profile_id"]: {
-                "enabled": profile["profile_id"] in enabled_set,
-                "simulated": True,
-                "applied": True,
-            }
-            for profile in profiles
-        }
-        return self.states
-
-
 def action_matches_state(hass: Any, action_def: DeviceAction) -> bool | None:
     """Return True if HA entity state already matches the action, False if different, or None if unknown."""
     action_name = str(action_def.get("action") or "").strip()

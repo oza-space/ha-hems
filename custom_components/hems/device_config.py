@@ -59,22 +59,14 @@ class DeviceOverride(TypedDict):
     expires_at: str
 
 
-_DEFAULT_DEVICE_PROFILES: tuple[DeviceProfile, ...] = ()
-
-
 class DeviceConfigurationError(ValueError):
     """Raised when managed device profiles are invalid."""
 
 
-def default_device_profiles() -> list[DeviceProfile]:
-    """Return a fresh ordered copy of the original active profile set."""
-    return [profile.copy() for profile in _DEFAULT_DEVICE_PROFILES]
-
-
 def get_device_profiles(options: Mapping[str, Any]) -> list[DeviceProfile]:
-    """Get configured profiles, using legacy defaults when not yet migrated."""
+    """Get configured profiles, returning an empty list when not yet configured."""
     if "devices" not in options:
-        return default_device_profiles()
+        return []
     return validate_device_profiles(options["devices"])
 
 
