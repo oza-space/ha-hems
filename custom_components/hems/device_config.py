@@ -572,7 +572,6 @@ def validate_device_profiles_against_groups(
     if not variable_groups:
         return
 
-    groups_by_id = {group["deviceId"]: group for group in variable_groups}
     for profile in profiles:
         pid = profile["profile_id"]
         parsed = parse_group_profile_id(pid, variable_groups)
@@ -582,28 +581,8 @@ def validate_device_profiles_against_groups(
                 pid,
             )
             continue
-        group_id, preset_name = parsed
+        _group_id, preset_name = parsed
         if preset_name == RESERVED_OFF_PRESET_NAME:
             raise DeviceConfigurationError(
                 f"Priority list cannot select reserved '{RESERVED_OFF_PRESET_NAME}' preset '{pid}'."
             )
-        group = groups_by_id.get(group_id)
-        if group is None:
-            _LOGGER.warning(
-                "Priority list references unknown variable device group '%s' (%s).",
-                group_id,
-                pid,
-            )
-            continue
-        preset = next(
-            (item for item in group["presets"] if item["name"] == preset_name),
-            None,
-        )
-        if preset is None:
-            _LOGGER.warning(
-                "Priority list references unknown preset '%s' in group '%s' (%s).",
-                preset_name,
-                group_id,
-                pid,
-            )
-            continue

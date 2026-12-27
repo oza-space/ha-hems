@@ -426,11 +426,9 @@ def check_entity_health(
 ) -> list[dict[str, Any]]:
     """Inspect configured entities and preset references and return non-fatal warnings."""
     warnings: list[dict[str, Any]] = []
-    groups_by_id: dict[str, dict[str, Any]] = {}
 
     for group in variable_groups:
         group_id = get_group_id(group)
-        groups_by_id[group_id] = group
 
         presets = group.get("presets", [])
         if not isinstance(presets, list) or len(presets) < 2:
@@ -525,7 +523,6 @@ def check_entity_health(
                 )
                 continue
             g_id, p_name = parsed
-            group = groups_by_id.get(g_id)
             if p_name == RESERVED_OFF_PRESET_NAME:
                 warnings.append(
                     {
@@ -534,26 +531,6 @@ def check_entity_health(
                         "group_id": g_id,
                         "code": "reserved_off_preset",
                         "message": f"Priority list cannot select reserved '{RESERVED_OFF_PRESET_NAME}' preset '{profile_id}'.",
-                    }
-                )
-            elif group is None:
-                warnings.append(
-                    {
-                        "scope": "device",
-                        "profile_id": profile_id,
-                        "group_id": g_id,
-                        "code": "unknown_group",
-                        "message": f"Group '{g_id}' is not defined.",
-                    }
-                )
-            elif not any(p.get("name") == p_name for p in group.get("presets", [])):
-                warnings.append(
-                    {
-                        "scope": "device",
-                        "profile_id": profile_id,
-                        "group_id": g_id,
-                        "code": "unknown_preset",
-                        "message": f"Preset '{p_name}' does not exist in group '{g_id}'.",
                     }
                 )
 
