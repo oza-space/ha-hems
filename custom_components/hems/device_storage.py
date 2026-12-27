@@ -40,7 +40,7 @@ def _load_yaml_sync(
     dict[str, Any] | None,
     list[dict[str, Any]],
     list[dict[str, Any]],
-    list[dict[str, Any]],
+    list[dict[str, Any]] | None,
     list[dict[str, Any]],
 ]:
     """Read and leniently parse the YAML file. Never raises on content errors."""
@@ -110,18 +110,21 @@ def _load_yaml_sync(
             }
         )
 
-    raw_overrides = data.get("device_overrides", [])
-    if isinstance(raw_overrides, list):
-        overrides = [item for item in raw_overrides if isinstance(item, dict)]
+    if "device_overrides" not in data:
+        overrides: list[dict[str, Any]] | None = None
     else:
-        overrides = []
-        warnings.append(
-            {
-                "scope": "file",
-                "code": "invalid_overrides_list",
-                "message": "'device_overrides' in YAML must be a list.",
-            }
-        )
+        raw_overrides = data.get("device_overrides")
+        if isinstance(raw_overrides, list):
+            overrides = [item for item in raw_overrides if isinstance(item, dict)]
+        else:
+            overrides = []
+            warnings.append(
+                {
+                    "scope": "file",
+                    "code": "invalid_overrides_list",
+                    "message": "'device_overrides' in YAML must be a list.",
+                }
+            )
 
     return settings, devices, variable_groups, overrides, warnings
 
@@ -385,7 +388,7 @@ async def async_load_or_migrate_device_config(
 
         override_source = (
             raw_overrides
-            if raw_overrides
+            if raw_overrides is not None
             else config_entry.options.get("device_overrides", [])
         )
         device_overrides, override_warnings = filter_valid_device_overrides(
