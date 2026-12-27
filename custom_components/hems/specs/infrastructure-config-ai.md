@@ -103,11 +103,11 @@ settings:
   longitude: 0.0                   # null or float (-180..180)
   panel_tilt_degrees: 32.0
   sensor_entities:
-    import_from_grid_power: sensor.tpj2bm207x_import_from_grid_power
-    export_to_grid_power: sensor.tpj2bm207x_export_to_grid_power
-    battery_charging_power: sensor.tpj2bm207x_battery_charging_power
-    battery_discharging_power: sensor.tpj2bm207x_battery_discharging_power
-    state_of_charge: sensor.tpj2bm207x_state_of_charge
+    import_from_grid_power: sensor.inverter_import_from_grid_power
+    export_to_grid_power: sensor.inverter_export_to_grid_power
+    battery_charging_power: sensor.inverter_battery_charging_power
+    battery_discharging_power: sensor.inverter_battery_discharging_power
+    state_of_charge: sensor.inverter_state_of_charge
   algorithm:
     battery_charging_upper_percent: 80.0
     battery_charging_lower_percent: 60.0
