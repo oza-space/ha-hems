@@ -28,7 +28,7 @@ class HemsPanel extends HTMLElement {
     this._openOverrideId = null;
     this._settingsDraft = null;
     this._activeTab =
-      window.sessionStorage.getItem(`${DOMAIN}_active_tab`) || "devices";
+      window.sessionStorage.getItem(`${DOMAIN}_active_tab`) || "priorities";
     this._eventUnsubscribe = null;
     this._dryRunInputs = null;
     this._dryRunEntryId = "";
