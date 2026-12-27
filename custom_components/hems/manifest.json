@@ -14,8 +14,8 @@
     "websocket_api"
   ],
   "documentation": "https://github.com/oza-space/ha-hems",
-  "issue_tracker": "https://github.com/oza-space/ha-hems/issues",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/oza-space/ha-hems/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "1.0.1"
