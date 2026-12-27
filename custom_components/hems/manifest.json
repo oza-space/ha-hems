@@ -1,6 +1,9 @@
 {
   "domain": "hems",
   "name": "Home Energy Management System",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@oza-space"
   ],

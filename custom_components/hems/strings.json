@@ -1,6 +1,11 @@
 {
   "config": {
-    "title": "Home Energy Management System",
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Set up Home Energy Management System. All settings are managed in the panel."
+      }
+    },
     "abort": {
       "already_configured": "Device is already configured"
     }
