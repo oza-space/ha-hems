@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import probatio
-import voluptuous as vol
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
@@ -487,7 +486,7 @@ async def websocket_save_settings(
         probatio.Required("entry_id"): str,
         probatio.Required("profile_id"): str,
         probatio.Required("enabled"): bool,
-        probatio.Required("hours"): vol.Any(int, float),
+        probatio.Required("hours"): probatio.Any(int, float),
     }
 )
 @websocket_api.async_response
@@ -553,8 +552,8 @@ async def websocket_set_device_override(
         probatio.Required("entry_id"): str,
         probatio.Required("test_date"): str,
         probatio.Required("weather_profile"): str,
-        probatio.Required("battery_soc_percent"): vol.Any(int, float),
-        probatio.Optional("extra_load_kw", default=0.0): vol.Any(int, float),
+        probatio.Required("battery_soc_percent"): probatio.Any(int, float),
+        probatio.Optional("extra_load_kw", default=0.0): probatio.Any(int, float),
     }
 )
 @websocket_api.require_admin

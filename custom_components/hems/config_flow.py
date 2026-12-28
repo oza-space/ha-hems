@@ -18,4 +18,6 @@ class HemsConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Create the entry; all settings are managed in the panel."""
+        if user_input is None:
+            return self.async_show_form(step_id="user")
         return self.async_create_entry(title="Home Energy Management System", data={})
