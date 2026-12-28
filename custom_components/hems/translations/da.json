@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Opsæt Home Energy Management System. Alle indstillinger administreres i panelet."
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Home Energy Management System einrichten. Alle Einstellungen werden im Panel verwaltet."
+      }
+    }
+  }
+}

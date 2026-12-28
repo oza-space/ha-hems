@@ -9,12 +9,12 @@ const ICON_UP = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15l5-5 
 const ICON_DOWN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5H7z"/></svg>`;
 
 const INSTANT_METRICS = [
-  { key: "solar_production_kw", label: "Producing" },
-  { key: "weighted_debit_kw", label: "Debit" },
-  { key: "import_from_grid_kw", label: "Importing" },
-  { key: "export_to_grid_kw", label: "Exporting" },
-  { key: "battery_charging_kw", label: "Charging" },
-  { key: "battery_discharging_kw", label: "Discharging" },
+  { key: "solar_production_kw", labelKey: "priorities.metric_solar_production_kw" },
+  { key: "weighted_debit_kw", labelKey: "priorities.metric_weighted_debit_kw" },
+  { key: "import_from_grid_kw", labelKey: "priorities.metric_import_from_grid_kw" },
+  { key: "export_to_grid_kw", labelKey: "priorities.metric_export_to_grid_kw" },
+  { key: "battery_charging_kw", labelKey: "priorities.metric_battery_charging_kw" },
+  { key: "battery_discharging_kw", labelKey: "priorities.metric_battery_discharging_kw" },
 ];
 
 function svgEl(tag, attrs = {}, text = "") {
@@ -40,14 +40,14 @@ function formatTimeShort(epochSec) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-function formatDurationSeconds(totalSec) {
+function formatDurationSeconds(totalSec, t) {
   const sec = Math.max(0, Math.round(totalSec));
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   if (h > 0) {
-    return `${h}h ${m}m`;
+    return t("common.duration_hm", { h, m });
   }
-  return `${m}m`;
+  return t("common.duration_m", { m });
 }
 
 function getEffectiveHistory(panel) {
@@ -102,11 +102,12 @@ function computeActiveOverrides(panel) {
 }
 
 function renderNotices(panel, container) {
+  const t = (key, params) => panel._t(key, params);
   container.replaceChildren();
   if (panel._entry.enabled === false) {
     container.append(
       panel._notice(
-        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
+        t("status.automation_disabled"),
         "error",
       ),
     );
@@ -175,6 +176,7 @@ function buildTimelineBarContent(
   rowWarnings,
   activeOverrides,
   enabledIds,
+  t,
 ) {
   bar.replaceChildren();
   const winStart = history.window_start;
@@ -209,11 +211,13 @@ function buildTimelineBarContent(
   }
 
   bar.append(buildPresetLabel(profile, rowWarnings, activeOverrides, enabledIds));
-  bar.title = `Active: ${formatDurationSeconds(totalActiveSec)} in last 24h`;
+  bar.title = t("priorities.active_tooltip", {
+    duration: formatDurationSeconds(totalActiveSec, t),
+  });
   return totalActiveSec;
 }
 
-function renderTimeAxis(axisEl, windowStart, windowEnd) {
+function renderTimeAxis(axisEl, windowStart, windowEnd, t) {
   axisEl.replaceChildren();
   const span = Math.max(1, windowEnd - windowStart);
   const steps = 6;
@@ -227,12 +231,12 @@ function renderTimeAxis(axisEl, windowStart, windowEnd) {
       tick.className = "edge-end";
     }
     tick.textContent =
-      i === steps ? "now" : formatTimeShort(windowStart + (span * i) / steps);
+      i === steps ? t("status.now") : formatTimeShort(windowStart + (span * i) / steps);
     axisEl.append(tick);
   }
 }
 
-function renderInstantValues(listEl, entry) {
+function renderInstantValues(listEl, entry, t) {
   const values = entry.instant_values || {};
   const hasSolarConfigured = Boolean(
     entry.settings?.sensor_entities?.solar_production_power,
@@ -245,7 +249,7 @@ function renderInstantValues(listEl, entry) {
       row.className = "instant-value-row";
       row.dataset.metricKey = metric.key;
       const dt = document.createElement("dt");
-      dt.textContent = metric.label;
+      dt.textContent = t(metric.labelKey);
       const dd = document.createElement("dd");
       row.append(dt, dd);
       listEl.append(row);
@@ -254,13 +258,15 @@ function renderInstantValues(listEl, entry) {
 
   INSTANT_METRICS.forEach((metric, idx) => {
     const row = listEl.children[idx];
+    const dt = row.querySelector("dt");
+    dt.textContent = t(metric.labelKey);
     const dd = row.querySelector("dd");
     const raw = values[metric.key];
     dd.textContent = formatKw(raw);
     if (metric.key === "solar_production_kw" && !hasSolarConfigured) {
-      dd.title = "Not configured";
+      dd.title = t("status.not_configured");
     } else if (raw === null || raw === undefined) {
-      dd.title = "Unavailable";
+      dd.title = t("status.unavailable");
     } else {
       dd.removeAttribute("title");
     }
@@ -339,7 +345,7 @@ function buildSegmentedAreaPaths(points, xOf, yOf, yZero, predicate) {
   return { areaPaths, linePaths };
 }
 
-function appendChartFrame(svg, plot, winStart, winEnd, minKw, maxKw) {
+function appendChartFrame(svg, plot, winStart, winEnd, minKw, maxKw, t) {
   const span = Math.max(1, winEnd - winStart);
   const rangeKw = Math.max(0.001, maxKw - minKw);
   const xOf = (t) => plot.left + ((plot.right - plot.left) * (t - winStart)) / span;
@@ -388,8 +394,8 @@ function appendChartFrame(svg, plot, winStart, winEnd, minKw, maxKw) {
 
   const xTicks = 6;
   for (let i = 0; i <= xTicks; i += 1) {
-    const t = winStart + (span * i) / xTicks;
-    const x = xOf(t);
+    const tVal = winStart + (span * i) / xTicks;
+    const x = xOf(tVal);
     svg.append(
       svgEl(
         "text",
@@ -400,7 +406,7 @@ function appendChartFrame(svg, plot, winStart, winEnd, minKw, maxKw) {
           "font-size": 11,
           "text-anchor": i === 0 ? "start" : i === xTicks ? "end" : "middle",
         },
-        i === xTicks ? "now" : formatTimeShort(t),
+        i === xTicks ? t("status.now") : formatTimeShort(tVal),
       ),
     );
   }
@@ -429,7 +435,7 @@ function createChartCard(title, legendItems) {
   return card;
 }
 
-function renderProducedDebitChart(history, hasSolarConfigured) {
+function renderProducedDebitChart(history, hasSolarConfigured, t) {
   const samples = (history.samples || []).filter(
     (s) => s.t >= history.window_start && s.t <= history.window_end,
   );
@@ -439,18 +445,18 @@ function renderProducedDebitChart(history, hasSolarConfigured) {
 
   const legendItems = [];
   if (hasSolarData) {
-    legendItems.push({ label: "Produced", color: "var(--primary-color, #03a9f4)" });
+    legendItems.push({ label: t("priorities.chart_produced"), color: "var(--primary-color, #03a9f4)" });
   } else if (!hasSolarConfigured) {
-    legendItems.push({ label: "Produced (not configured)", color: "transparent" });
+    legendItems.push({ label: t("priorities.chart_produced_unconfigured"), color: "transparent" });
   }
-  legendItems.push({ label: "Debit", color: "var(--warning-color, #ff9800)" });
+  legendItems.push({ label: t("priorities.chart_debit"), color: "var(--warning-color, #ff9800)" });
 
-  const card = createChartCard("Produced & Debit (kW) — rolling 24h", legendItems);
+  const card = createChartCard(t("priorities.chart_prod_debit_title"), legendItems);
   const svg = svgEl("svg", {
     class: "history-chart-svg",
     viewBox: "0 0 1100 180",
     role: "img",
-    "aria-label": "Produced power and debit controller curve over the last 24 hours",
+    "aria-label": t("priorities.chart_prod_debit_aria"),
   });
   const plot = { left: 52, right: 1084, top: 14, bottom: 148 };
 
@@ -468,6 +474,7 @@ function renderProducedDebitChart(history, hasSolarConfigured) {
     history.window_end,
     minKw,
     maxKw,
+    t,
   );
 
   if (vals.length) {
@@ -527,7 +534,7 @@ function renderProducedDebitChart(history, hasSolarConfigured) {
   if (!samples.length && !vals.length) {
     const empty = document.createElement("p");
     empty.className = "muted history-chart-empty";
-    empty.textContent = "No data yet.";
+    empty.textContent = t("status.no_data");
     card.append(empty);
   }
   return card;
@@ -543,6 +550,7 @@ function renderBipolarChart({
   posColor,
   negLabel,
   negColor,
+  t,
 }) {
   const card = createChartCard(title, [
     { label: posLabel, color: posColor },
@@ -568,6 +576,7 @@ function renderBipolarChart({
     history.window_end,
     minKw,
     maxKw,
+    t,
   );
 
   if (vals.length) {
@@ -624,13 +633,13 @@ function renderBipolarChart({
   if (!vals.length) {
     const empty = document.createElement("p");
     empty.className = "muted history-chart-empty";
-    empty.textContent = "No data yet.";
+    empty.textContent = t("status.no_data");
     card.append(empty);
   }
   return card;
 }
 
-export function renderHistoryCharts(container, history, entry) {
+export function renderHistoryCharts(container, history, entry, t = (k) => k) {
   container.replaceChildren();
   const hasSolarConfigured = Boolean(
     entry?.settings?.sensor_entities?.solar_production_power,
@@ -656,28 +665,30 @@ export function renderHistoryCharts(container, history, entry) {
   });
 
   container.append(
-    renderProducedDebitChart(history, hasSolarConfigured),
+    renderProducedDebitChart(history, hasSolarConfigured, t),
     renderBipolarChart({
-      title: "Net Grid Power (kW) — Export (+) / Import (-)",
-      ariaLabel: "Net grid power over the last 24 hours: positive exporting, negative importing",
+      title: t("priorities.chart_net_grid_title"),
+      ariaLabel: t("priorities.chart_net_grid_aria"),
       clipId: "hems-clip-net-grid",
       history,
       points: gridPoints,
-      posLabel: "+ Export",
+      posLabel: t("priorities.chart_export_pos"),
       posColor: "var(--success-color, #4caf50)",
-      negLabel: "- Import",
+      negLabel: t("priorities.chart_import_neg"),
       negColor: "var(--error-color, #f44336)",
+      t,
     }),
     renderBipolarChart({
-      title: "Net Battery Power (kW) — Charging (+) / Discharging (-)",
-      ariaLabel: "Net battery power over the last 24 hours: positive charging, negative discharging",
+      title: t("priorities.chart_net_battery_title"),
+      ariaLabel: t("priorities.chart_net_battery_aria"),
       clipId: "hems-clip-net-battery",
       history,
       points: batteryPoints,
-      posLabel: "+ Charging",
+      posLabel: t("priorities.chart_charging_pos"),
       posColor: "var(--info-color, #2196f3)",
-      negLabel: "- Discharging",
+      negLabel: t("priorities.chart_discharging_neg"),
       negColor: "var(--warning-color, #ff9800)",
+      t,
     }),
   );
 }
@@ -694,6 +705,7 @@ function getRowWarnings(entry, profile) {
 }
 
 export function updatePrioritiesLive(panel) {
+  const t = (key, params) => panel._t(key, params);
   const root = panel.shadowRoot;
   const noticesEl = root.querySelector("#priorities-notices");
   if (!noticesEl) {
@@ -712,13 +724,13 @@ export function updatePrioritiesLive(panel) {
   if (timeEl) {
     const lastUpdated = panel._entry.last_updated
       ? new Date(panel._entry.last_updated).toLocaleString()
-      : "Never";
-    timeEl.textContent = `Last updated: ${lastUpdated}`;
+      : t("status.never");
+    timeEl.textContent = t("status.last_updated", { time: lastUpdated });
   }
 
   const instantList = root.querySelector("#instant-values-list");
   if (instantList) {
-    renderInstantValues(instantList, panel._entry);
+    renderInstantValues(instantList, panel._entry, t);
   }
 
   const history = getEffectiveHistory(panel);
@@ -739,21 +751,23 @@ export function updatePrioritiesLive(panel) {
       getRowWarnings(panel._entry, profile),
       activeOverrides,
       enabledIds,
+      t,
     );
   });
 
   const axisEl = root.querySelector("#timeline-axis");
   if (axisEl) {
-    renderTimeAxis(axisEl, history.window_start, history.window_end);
+    renderTimeAxis(axisEl, history.window_start, history.window_end, t);
   }
 
   const chartsEl = root.querySelector("#priorities-charts");
   if (chartsEl) {
-    renderHistoryCharts(chartsEl, history, panel._entry);
+    renderHistoryCharts(chartsEl, history, panel._entry, t);
   }
 }
 
 export function renderPriorities(panel, content) {
+  const t = (key, params) => panel._t(key, params);
   const noticesEl = document.createElement("div");
   noticesEl.id = "priorities-notices";
   renderNotices(panel, noticesEl);
@@ -775,14 +789,14 @@ export function renderPriorities(panel, content) {
       enabled: switchInput.checked,
     });
   });
-  switchLabel.append(switchInput, document.createTextNode("Automation enabled"));
+  switchLabel.append(switchInput, document.createTextNode(t("status.automation_enabled")));
   const lastUpdated = panel._entry.last_updated
     ? new Date(panel._entry.last_updated).toLocaleString()
-    : "Never";
+    : t("status.never");
   const timeEl = document.createElement("p");
   timeEl.id = "priorities-last-updated";
   timeEl.className = "muted";
-  timeEl.textContent = `Last updated: ${lastUpdated}`;
+  timeEl.textContent = t("status.last_updated", { time: lastUpdated });
   statusBar.append(switchLabel, timeEl);
   content.append(statusBar);
 
@@ -801,8 +815,8 @@ export function renderPriorities(panel, content) {
   table.className = "priorities-table";
   table.innerHTML = `
     <thead><tr>
-      <th class="col-timeline">Preset / 24h Activity</th>
-      <th class="col-actions">Actions</th>
+      <th class="col-timeline">${t("priorities.col_timeline")}</th>
+      <th class="col-actions">${t("priorities.col_actions")}</th>
     </tr></thead>`;
   const body = document.createElement("tbody");
 
@@ -829,8 +843,8 @@ export function renderPriorities(panel, content) {
     emptyCell.className = "muted";
     emptyCell.textContent =
       availablePresets.length === 0
-        ? "No devices configured yet. Add a device in the Devices tab."
-        : "No presets in the priority list yet.";
+        ? t("priorities.empty_no_devices")
+        : t("priorities.empty_no_presets");
     emptyRow.append(emptyCell);
     body.append(emptyRow);
   }
@@ -850,6 +864,7 @@ export function renderPriorities(panel, content) {
       getRowWarnings(panel._entry, profile),
       activeOverrides,
       enabledIds,
+      t,
     );
     timelineCell.append(bar);
     row.append(timelineCell);
@@ -861,7 +876,7 @@ export function renderPriorities(panel, content) {
     const isOverrideOpen = panel._openOverrideId === profile.profile_id;
     const overrideBtn = createIconButton(
       ICON_GEAR,
-      `Edit ${profile.profile_id}`,
+      t("priorities.edit_aria", { id: profile.profile_id }),
       () => {
         panel._openOverrideId = isOverrideOpen ? null : profile.profile_id;
         panel._render();
@@ -876,13 +891,13 @@ export function renderPriorities(panel, content) {
       group.append(
         createIconButton(
           ICON_UP,
-          `Move ${profile.profile_id} up`,
+          t("priorities.move_up_aria", { id: profile.profile_id }),
           () => panel._move(index, -1),
           panel._loading || index === 0,
         ),
         createIconButton(
           ICON_DOWN,
-          `Move ${profile.profile_id} down`,
+          t("priorities.move_down_aria", { id: profile.profile_id }),
           () => panel._move(index, 1),
           panel._loading || index === devices.length - 1,
         ),
@@ -902,19 +917,19 @@ export function renderPriorities(panel, content) {
       const durationSelect = document.createElement("select");
       durationSelect.setAttribute(
         "aria-label",
-        `Override duration for ${profile.profile_id}`,
+        t("priorities.override_duration_aria", { id: profile.profile_id }),
       );
       const options = [
-        { value: "1", label: "1 min" },
-        { value: "5", label: "5 min" },
-        { value: "10", label: "10 min" },
-        { value: "20", label: "20 min" },
-        { value: "30", label: "30 min" },
-        { value: "40", label: "40 min" },
-        { value: "50", label: "50 min" },
+        { value: "1", label: t("common.min_short", { count: 1 }) },
+        { value: "5", label: t("common.min_short", { count: 5 }) },
+        { value: "10", label: t("common.min_short", { count: 10 }) },
+        { value: "20", label: t("common.min_short", { count: 20 }) },
+        { value: "30", label: t("common.min_short", { count: 30 }) },
+        { value: "40", label: t("common.min_short", { count: 40 }) },
+        { value: "50", label: t("common.min_short", { count: 50 }) },
       ];
       for (let h = 1; h <= 24; h += 1) {
-        options.push({ value: String(h * 60), label: `${h}h` });
+        options.push({ value: String(h * 60), label: t("common.hour_short", { count: h }) });
       }
       for (const optDef of options) {
         const opt = document.createElement("option");
@@ -938,18 +953,18 @@ export function renderPriorities(panel, content) {
         panel._setDeviceOverride(profile, enable, hours);
       };
 
-      const onBtn = panel._button("On", () => applyOverride(true), panel._loading);
-      const offBtn = panel._button("Off", () => applyOverride(false), panel._loading);
+      const onBtn = panel._button(t("common.on"), () => applyOverride(true), panel._loading);
+      const offBtn = panel._button(t("common.off"), () => applyOverride(false), panel._loading);
       menu.append(durationSelect, onBtn, offBtn);
       if (panel._isAdmin) {
         const removeBtn = panel._button(
-          "Remove",
+          t("common.remove"),
           () => {
             panel._openOverrideId = null;
             const nextDevices = devices.filter((_, i) => i !== index);
             panel._saveDevices(
               nextDevices,
-              `${profile.profile_id} removed from priorities.`,
+              t("priorities.removed_success", { id: profile.profile_id }),
             );
           },
           panel._loading,
@@ -970,7 +985,7 @@ export function renderPriorities(panel, content) {
   const axisEl = document.createElement("div");
   axisEl.id = "timeline-axis";
   axisEl.className = "timeline-axis";
-  renderTimeAxis(axisEl, history.window_start, history.window_end);
+  renderTimeAxis(axisEl, history.window_start, history.window_end, t);
   axisCell.append(axisEl);
   const axisSpacer = document.createElement("td");
   axisSpacer.className = "timeline-axis-cell";
@@ -987,7 +1002,7 @@ export function renderPriorities(panel, content) {
     const addBar = document.createElement("div");
     addBar.className = "actions priorities-add-bar";
     const addSelect = document.createElement("select");
-    addSelect.setAttribute("aria-label", "Preset to add");
+    addSelect.setAttribute("aria-label", t("priorities.add_preset_aria"));
     for (const optionId of addablePresets) {
       const opt = document.createElement("option");
       opt.value = optionId;
@@ -996,7 +1011,7 @@ export function renderPriorities(panel, content) {
     }
     addSelect.disabled = panel._loading || addablePresets.length === 0;
     const addBtn = panel._button(
-      "Add preset",
+      t("priorities.add_preset"),
       () => {
         const presetId = addSelect.value;
         if (!presetId) return;
@@ -1009,7 +1024,7 @@ export function renderPriorities(panel, content) {
             preset_name: meta.preset_name || "",
           },
         ];
-        panel._saveDevices(nextDevices, `${presetId} added to priorities.`);
+        panel._saveDevices(nextDevices, t("priorities.added_success", { id: presetId }));
       },
       panel._loading || addablePresets.length === 0,
     );
@@ -1020,8 +1035,8 @@ export function renderPriorities(panel, content) {
       hint.className = "muted";
       hint.textContent =
         availablePresets.length === 0
-          ? "Add a device in the Devices tab first."
-          : "All presets are already in the priority list.";
+          ? t("priorities.hint_add_device_first")
+          : t("priorities.hint_all_presets_added");
       addBar.append(hint);
     }
     tableCard.append(addBar);
@@ -1031,11 +1046,11 @@ export function renderPriorities(panel, content) {
   const instantCard = document.createElement("section");
   instantCard.className = "card instant-values-card";
   const instantHeading = document.createElement("h2");
-  instantHeading.textContent = "Instant Values";
+  instantHeading.textContent = t("priorities.instant_values");
   const instantList = document.createElement("dl");
   instantList.id = "instant-values-list";
   instantList.className = "instant-values-list";
-  renderInstantValues(instantList, panel._entry);
+  renderInstantValues(instantList, panel._entry, t);
   instantCard.append(instantHeading, instantList);
 
   topGrid.append(tableCard, instantCard);
@@ -1045,6 +1060,6 @@ export function renderPriorities(panel, content) {
   const chartsSection = document.createElement("div");
   chartsSection.id = "priorities-charts";
   chartsSection.className = "priorities-charts-section";
-  renderHistoryCharts(chartsSection, history, panel._entry);
+  renderHistoryCharts(chartsSection, history, panel._entry, t);
   content.append(chartsSection);
 }

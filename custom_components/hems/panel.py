@@ -67,7 +67,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         or not domain_data.get("panel_registered")
     ):
         hasher = sha256()
-        for js_file in sorted(www_dir.glob("*.js")):
+        for js_file in sorted(www_dir.rglob("*.js")):
             hasher.update(await hass.async_add_executor_job(js_file.read_bytes))
         panel_asset_hash = hasher.hexdigest()[:12]
         domain_data["panel_asset_hash"] = panel_asset_hash

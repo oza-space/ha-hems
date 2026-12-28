@@ -12,15 +12,16 @@ import {
 } from "./constants.js";
 
 export function renderSettings(panel) {
+  const t = (key, params) => panel._t(key, params);
   const settings = panel._settingsDraft || panel._entry.settings;
   let coordinatesEdited = false;
   const form = document.createElement("form");
   form.className = "card settings-section";
   form.innerHTML = `
-    <h2>SETTINGS</h2>
+    <h2>${t("settings.heading")}</h2>
     <div class="settings-grid" id="settings-fields"></div>
     <div class="form-actions">
-      <button class="primary" type="submit" ${panel._loading ? "disabled" : ""}>Save settings</button>
+      <button class="primary" type="submit" ${panel._loading ? "disabled" : ""}>${t("settings.save")}</button>
     </div>`;
   const fields = form.querySelector("#settings-fields");
   const addInput = (name, labelText, value, options = {}) => {
@@ -57,53 +58,54 @@ export function renderSettings(panel) {
     return { group, fields: groupFields };
   };
 
-  const locationGroup = createSettingsGroup("Location and panel tilt");
+  const locationGroup = createSettingsGroup(t("settings.group_location"));
   addInput(
     "latitude",
-    "Latitude currently used (change to override)",
+    t("settings.latitude"),
     settings.latitude ?? panel._entry.effective_coordinates.latitude,
     {
       min: -90,
       max: 90,
       required: false,
-      description: SETTINGS_DESCRIPTIONS.latitude,
+      description: t("settings.desc_latitude"),
       container: locationGroup.fields,
     },
   );
   addInput(
     "longitude",
-    "Longitude currently used (change to override)",
+    t("settings.longitude"),
     settings.longitude ?? panel._entry.effective_coordinates.longitude,
     {
       min: -180,
       max: 180,
       required: false,
-      description: SETTINGS_DESCRIPTIONS.longitude,
+      description: t("settings.desc_longitude"),
       container: locationGroup.fields,
     },
   );
   addInput(
     "panel_tilt_degrees",
-    "Panel tilt from horizontal (degrees)",
+    t("settings.panel_tilt_degrees"),
     settings.panel_tilt_degrees,
     {
       min: 0,
       max: 90,
-      description: SETTINGS_DESCRIPTIONS.panel_tilt_degrees,
+      description: t("settings.desc_panel_tilt_degrees"),
       container: locationGroup.fields,
     },
   );
   fields.append(locationGroup.group);
 
-  const batteryGroup = createSettingsGroup("Battery");
+  const batteryGroup = createSettingsGroup(t("settings.group_battery"));
   const entityPickers = new Map();
   const powerUnitSelects = new Map();
   for (const [key, labelText, domain, required = true] of ENTITY_FIELDS) {
+    const localizedLabel = t(`settings.entity_${key}`) || labelText;
     const isBatteryEntity = BATTERY_ENTITY_KEYS.has(key);
-    const sensorGroup = isBatteryEntity ? null : createSettingsGroup(labelText);
+    const sensorGroup = isBatteryEntity ? null : createSettingsGroup(localizedLabel);
     const container = isBatteryEntity ? batteryGroup.fields : sensorGroup.fields;
     const label = document.createElement("label");
-    label.textContent = labelText;
+    label.textContent = localizedLabel;
     const picker = document.createElement("ha-entity-picker");
     picker.hass = panel._hass;
     picker.value = settings.sensor_entities[key] || "";
@@ -120,22 +122,27 @@ export function renderSettings(panel) {
     if (SETTINGS_DESCRIPTIONS[key]) {
       const descEl = document.createElement("p");
       descEl.className = "field-description";
-      descEl.textContent = SETTINGS_DESCRIPTIONS[key];
+      descEl.textContent = t(`settings.desc_${key}`);
       label.append(descEl);
     }
     container.append(label);
 
     if (key !== "state_of_charge") {
       const unitLabel = document.createElement("label");
-      unitLabel.textContent = "Unit";
+      unitLabel.textContent = t("settings.unit");
       const unitSelect = document.createElement("select");
       unitSelect.name = `power_units.${key}`;
       unitSelect.disabled = panel._loading;
       let autoOption = null;
+      const unitKeyMap = {
+        auto: "settings.power_unit_auto",
+        W: "settings.power_unit_w",
+        kW: "settings.power_unit_kw",
+      };
       for (const [value, unitText] of POWER_UNITS) {
         const option = document.createElement("option");
         option.value = value;
-        option.textContent = unitText;
+        option.textContent = unitKeyMap[value] ? t(unitKeyMap[value]) : unitText;
         if (value === "auto") {
           autoOption = option;
         }
@@ -145,8 +152,8 @@ export function renderSettings(panel) {
         if (!autoOption) return;
         const detected = panel._detectPowerUnit(picker.value);
         autoOption.textContent = detected
-          ? `Auto (detected: ${detected})`
-          : "Auto (unit not detected, assuming W)";
+          ? t("settings.power_unit_auto_detected", { unit: detected })
+          : t("settings.power_unit_auto_missing");
       };
       updateAutoOption();
       unitSelect.value = settings.power_units[key] || "auto";
@@ -154,7 +161,7 @@ export function renderSettings(panel) {
       unitLabel.append(unitSelect);
       const unitDescEl = document.createElement("p");
       unitDescEl.className = "field-description";
-      unitDescEl.textContent = SETTINGS_DESCRIPTIONS.power_unit;
+      unitDescEl.textContent = t("settings.desc_power_unit");
       unitLabel.append(unitDescEl);
       container.append(unitLabel);
     }
@@ -178,12 +185,12 @@ export function renderSettings(panel) {
       : LOCATION_FIELDS.has(key)
         ? locationGroup.fields
         : fields;
-    addInput(`algorithm.${key}`, labelText, settings.algorithm[key], {
+    addInput(`algorithm.${key}`, t(`settings.field_${key}`) || labelText, settings.algorithm[key], {
       min,
       max,
       step,
       required,
-      description: SETTINGS_DESCRIPTIONS[key],
+      description: SETTINGS_DESCRIPTIONS[key] ? t(`settings.desc_${key}`) : undefined,
       container,
     });
   }

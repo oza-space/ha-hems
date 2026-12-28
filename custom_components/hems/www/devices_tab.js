@@ -1,8 +1,9 @@
 export function renderDevices(panel, content) {
+  const t = (key, params) => panel._t(key, params);
   if (panel._entry.enabled === false) {
     content.append(
       panel._notice(
-        "Automation is disabled. Home Energy Management System is not calculating or controlling any devices.",
+        t("status.automation_disabled"),
         "error",
       ),
     );
@@ -27,11 +28,17 @@ export function renderDevices(panel, content) {
       (w) => !w.group_id || !knownGroupIds.has(w.group_id),
     );
     const details = unmatchedWarnings.length
-      ? ` Unmatched: ${unmatchedWarnings.map((w) => w.message).join(" | ")}`
+      ? t("devices.warnings_unmatched", {
+          details: unmatchedWarnings.map((w) => w.message).join(" | "),
+        })
       : "";
     content.append(
       panel._notice(
-        `⚠️ ${entityWarnings.length} broken or missing entity warning(s) detected in ${panel._entry.devices_yaml_path || "hems_config.yaml"}. Integration is still running; please review and fix the flagged items below.${details}`,
+        `⚠️ ${t("devices.warnings_banner", {
+          count: entityWarnings.length,
+          path: panel._entry.devices_yaml_path || "hems_config.yaml",
+          details,
+        })}`,
         "error",
       ),
     );
@@ -40,6 +47,7 @@ export function renderDevices(panel, content) {
 }
 
 export function renderVariableGroups(panel, content) {
+  const t = (key, params) => panel._t(key, params);
   const groups = panel._entry.variable_groups || [];
   const card = document.createElement("section");
   card.className = "card";
@@ -50,9 +58,9 @@ export function renderVariableGroups(panel, content) {
   headerRow.style.marginBottom = "10px";
   const header = document.createElement("h2");
   header.style.margin = "0";
-  header.textContent = "Device Groups";
+  header.textContent = t("devices.title");
   const addGroupBtn = panel._button(
-    "Add device",
+    t("devices.add_device"),
     () => {
       panel._addingGroup = !panel._addingGroup;
       panel._render();
@@ -83,7 +91,7 @@ export function renderVariableGroups(panel, content) {
     addForm.style.gap = "8px";
 
     const idLabel = document.createElement("label");
-    idLabel.textContent = "Device ID";
+    idLabel.textContent = t("devices.device_id");
     const idInput = document.createElement("input");
     idInput.type = "text";
     idInput.value = defaultGroupId;
@@ -92,7 +100,7 @@ export function renderVariableGroups(panel, content) {
     addForm.append(idLabel);
 
     const entityLabel = document.createElement("label");
-    entityLabel.textContent = "Entity to manage (optional)";
+    entityLabel.textContent = t("devices.entity_optional");
     const entityPicker = document.createElement("ha-entity-picker");
     entityPicker.hass = panel._hass;
     entityPicker.allowCustomEntity = true;
@@ -102,16 +110,16 @@ export function renderVariableGroups(panel, content) {
     const formActions = document.createElement("div");
     formActions.className = "actions";
     const createBtn = panel._button(
-      "Create device",
+      t("devices.create_device"),
       () => {
         const newGroupId = idInput.value.trim();
         if (!newGroupId) {
-          panel._error = "Device ID cannot be empty.";
+          panel._error = t("devices.error_id_empty");
           panel._render();
           return;
         }
         if (existingIds.has(newGroupId)) {
-          panel._error = `Device ID "${newGroupId}" already exists.`;
+          panel._error = t("devices.error_id_exists", { id: newGroupId });
           panel._render();
           return;
         }
@@ -142,13 +150,13 @@ export function renderVariableGroups(panel, content) {
         ];
         panel._addingGroup = false;
         panel._expandedGroups.add(newGroupId);
-        panel._saveVariableGroups(nextGroups, `Device ${newGroupId} added.`);
+        panel._saveVariableGroups(nextGroups, t("devices.added_success", { id: newGroupId }));
       },
       panel._loading,
     );
     createBtn.className = "primary";
     const cancelBtn = panel._button(
-      "Cancel",
+      t("common.cancel"),
       () => {
         panel._addingGroup = false;
         panel._render();
@@ -191,7 +199,7 @@ export function renderVariableGroups(panel, content) {
   if (!groups.length) {
     card.append(
       panel._notice(
-        "No device groups configured yet.",
+        t("devices.empty_groups"),
         "muted",
       ),
     );
@@ -224,7 +232,11 @@ export function renderVariableGroups(panel, content) {
     const groupWarnings = (panel._entry.entity_warnings || []).filter(
       (w) => w.group_id === groupId,
     );
-    groupSummary.textContent = `${groupWarnings.length ? "⚠️ " : ""}${groupId} — ${presetCount} preset${presetCount === 1 ? "" : "s"}`;
+    const presetCountLabel = t(
+      presetCount === 1 ? "devices.preset_count_one" : "devices.preset_count_many",
+      { count: presetCount },
+    );
+    groupSummary.textContent = `${groupWarnings.length ? "⚠️ " : ""}${groupId} — ${presetCountLabel}`;
     if (groupWarnings.length) {
       groupSummary.title = groupWarnings.map((w) => w.message).join("\n");
     }
@@ -247,19 +259,19 @@ export function renderVariableGroups(panel, content) {
 
     if (panel._editingGroupId === groupId) {
       const groupIdLabel = document.createElement("label");
-      groupIdLabel.textContent = "Device ID";
+      groupIdLabel.textContent = t("devices.device_id");
       const groupIdInput = document.createElement("input");
       groupIdInput.type = "text";
       groupIdInput.value = groupId;
-      groupIdInput.setAttribute("aria-label", `Device ID for ${groupId}`);
+      groupIdInput.setAttribute("aria-label", t("devices.device_id_aria", { id: groupId }));
       groupIdLabel.append(groupIdInput);
 
       const saveGroupIdBtn = panel._button(
-        "Save",
+        t("common.save"),
         () => {
           const nextGroupId = groupIdInput.value.trim();
           if (!nextGroupId) {
-            panel._error = "Device ID cannot be empty.";
+            panel._error = t("devices.error_id_empty");
             panel._render();
             return;
           }
@@ -272,7 +284,7 @@ export function renderVariableGroups(panel, content) {
             (g, gi) => gi !== groupIndex && (g.deviceId || g.id) === nextGroupId,
           );
           if (duplicate) {
-            panel._error = `Device ID "${nextGroupId}" already exists.`;
+            panel._error = t("devices.error_id_exists", { id: nextGroupId });
             panel._render();
             return;
           }
@@ -288,13 +300,13 @@ export function renderVariableGroups(panel, content) {
           panel._editingGroupId = null;
           panel._saveVariableGroups(
             nextGroups,
-            `Device ID updated from ${groupId} to ${nextGroupId}.`,
+            t("devices.updated_success", { oldId: groupId, newId: nextGroupId }),
           );
         },
         panel._loading,
       );
       const cancelGroupIdBtn = panel._button(
-        "Cancel",
+        t("common.cancel"),
         () => {
           panel._editingGroupId = null;
           panel._render();
@@ -304,10 +316,11 @@ export function renderVariableGroups(panel, content) {
       groupIdRow.append(groupIdLabel, saveGroupIdBtn, cancelGroupIdBtn);
     } else {
       const groupIdText = document.createElement("span");
-      groupIdText.innerHTML = `<strong>Device ID:</strong> `;
-      groupIdText.append(document.createTextNode(groupId));
+      const strong = document.createElement("strong");
+      strong.textContent = `${t("devices.device_id_label")} `;
+      groupIdText.append(strong, document.createTextNode(groupId));
       const editGroupIdBtn = panel._button(
-        "Edit",
+        t("common.edit"),
         () => {
           panel._editingGroupId = groupId;
           panel._render();
@@ -315,9 +328,9 @@ export function renderVariableGroups(panel, content) {
         panel._loading,
       );
       const deleteGroupBtn = panel._button(
-        "Delete device",
+        t("devices.delete_device"),
         () => {
-          if (!window.confirm(`Delete device "${groupId}"?`)) {
+          if (!window.confirm(t("devices.delete_confirm", { id: groupId }))) {
             return;
           }
           const nextGroups = groups.filter((_, gi) => gi !== groupIndex);
@@ -326,7 +339,7 @@ export function renderVariableGroups(panel, content) {
           if (panel._editingGroupId === groupId) {
             panel._editingGroupId = null;
           }
-          panel._saveVariableGroups(nextGroups, `Device ${groupId} deleted.`);
+          panel._saveVariableGroups(nextGroups, t("devices.deleted_success", { id: groupId }));
         },
         panel._loading,
       );
@@ -339,7 +352,7 @@ export function renderVariableGroups(panel, content) {
     presetsWrap.style.marginLeft = "12px";
 
     (group.presets || []).forEach((preset, presetIndex) => {
-      const presetDisplayName = preset.name === "" ? "(default)" : preset.name;
+      const presetDisplayName = preset.name === "" ? t("devices.preset_default") : preset.name;
       const presetDetails = document.createElement("details");
       presetDetails.open = isPresetExpanded(groupId, preset.name);
       presetDetails.style.marginBottom = "8px";
@@ -357,7 +370,11 @@ export function renderVariableGroups(panel, content) {
           ? ` — ${preset.max_power_kw} kW`
           : "";
       const actionCount = (preset.actions || []).length;
-      presetSummary.textContent = `${presetDisplayName}${powerSuffix} (${actionCount} action${actionCount === 1 ? "" : "s"})`;
+      const actionCountLabel = t(
+        actionCount === 1 ? "devices.action_count_one" : "devices.action_count_many",
+        { count: actionCount },
+      );
+      presetSummary.textContent = `${presetDisplayName}${powerSuffix} (${actionCountLabel})`;
       presetDetails.append(presetSummary);
 
       const editor = document.createElement("div");
@@ -366,7 +383,7 @@ export function renderVariableGroups(panel, content) {
       editor.style.gap = "8px";
 
       const nameLabel = document.createElement("label");
-      nameLabel.textContent = "Preset name";
+      nameLabel.textContent = t("devices.preset_name");
       const nameInput = document.createElement("input");
       nameInput.type = "text";
       nameInput.value = preset.name ?? "";
@@ -374,7 +391,7 @@ export function renderVariableGroups(panel, content) {
       editor.append(nameLabel);
 
       const powerLabel = document.createElement("label");
-      powerLabel.textContent = "Max power (kW)";
+      powerLabel.textContent = t("devices.max_power_kw");
       const powerInput = document.createElement("input");
       powerInput.type = "number";
       powerInput.step = "any";
@@ -388,7 +405,7 @@ export function renderVariableGroups(panel, content) {
       const actionsHeading = document.createElement("div");
       actionsHeading.style.fontWeight = "600";
       actionsHeading.style.marginTop = "4px";
-      actionsHeading.textContent = "Actions";
+      actionsHeading.textContent = t("devices.actions_heading");
       editor.append(actionsHeading);
 
       const actionRows = [];
@@ -405,7 +422,7 @@ export function renderVariableGroups(panel, content) {
         row.style.gap = "6px";
 
         const entityLabel = document.createElement("label");
-        entityLabel.textContent = "Target entity_id";
+        entityLabel.textContent = t("devices.target_entity_id");
         const entityPicker = document.createElement("ha-entity-picker");
         entityPicker.hass = panel._hass;
         entityPicker.value = (actionObj.target && actionObj.target.entity_id) || "";
@@ -414,7 +431,7 @@ export function renderVariableGroups(panel, content) {
         row.append(entityLabel);
 
         const serviceLabel = document.createElement("label");
-        serviceLabel.textContent = "Action (service)";
+        serviceLabel.textContent = t("devices.action_service");
         const serviceSelect = document.createElement("select");
         const populateActions = (entityId, preferredAction) => {
           const currentValue =
@@ -430,7 +447,7 @@ export function renderVariableGroups(panel, content) {
 
           const placeholder = document.createElement("option");
           placeholder.value = "";
-          placeholder.textContent = domain ? "Select action" : "Select an entity first";
+          placeholder.textContent = domain ? t("devices.select_action") : t("devices.select_entity_first");
           serviceSelect.append(placeholder);
 
           for (const fullName of serviceNames) {
@@ -459,7 +476,7 @@ export function renderVariableGroups(panel, content) {
         row.append(serviceLabel);
 
         const dataLabel = document.createElement("label");
-        dataLabel.textContent = "Data (JSON, optional)";
+        dataLabel.textContent = t("devices.data_json");
         const dataInput = document.createElement("input");
         dataInput.type = "text";
         dataInput.placeholder = '{"value": 10}';
@@ -483,7 +500,7 @@ export function renderVariableGroups(panel, content) {
         const rowEntry = { row, serviceSelect, entityPicker, dataInput, dataError };
         actionRows.push(rowEntry);
 
-        const removeActionBtn = panel._button("Remove action", () => {
+        const removeActionBtn = panel._button(t("devices.remove_action"), () => {
           const idx = actionRows.indexOf(rowEntry);
           if (idx !== -1) actionRows.splice(idx, 1);
           row.remove();
@@ -496,7 +513,7 @@ export function renderVariableGroups(panel, content) {
       (preset.actions || []).forEach((actionObj) => renderActionRow(actionObj));
       editor.append(actionsContainer);
 
-      const addActionBtn = panel._button("Add action", () => {
+      const addActionBtn = panel._button(t("devices.add_action"), () => {
         renderActionRow({ action: "", target: { entity_id: "" } });
       });
       editor.append(addActionBtn);
@@ -505,7 +522,7 @@ export function renderVariableGroups(panel, content) {
       btnRow.className = "actions";
       btnRow.append(
         panel._button(
-          "Save preset",
+          t("devices.save_preset"),
           () => {
             const nextActions = [];
             for (const entry of actionRows) {
@@ -522,14 +539,14 @@ export function renderVariableGroups(panel, content) {
                 try {
                   const parsed = JSON.parse(rawData);
                   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                    entry.dataError.textContent = `Action data for ${actionName} must be a JSON object.`;
+                    entry.dataError.textContent = t("devices.json_object_error", { action: actionName });
                     entry.dataError.hidden = false;
                     entry.dataInput.focus();
                     return;
                   }
                   actionObj.data = parsed;
                 } catch {
-                  entry.dataError.textContent = `Invalid JSON in action data for ${actionName}.`;
+                  entry.dataError.textContent = t("devices.json_invalid_error", { action: actionName });
                   entry.dataError.hidden = false;
                   entry.dataInput.focus();
                   return;
@@ -561,12 +578,15 @@ export function renderVariableGroups(panel, content) {
             });
             setPresetExpanded(groupId, preset.name, false);
             setPresetExpanded(groupId, nextName, true);
-            panel._saveVariableGroups(nextGroups, `Preset ${nextName || "(default)"} saved.`);
+            panel._saveVariableGroups(
+              nextGroups,
+              t("devices.preset_saved", { name: nextName || t("devices.preset_default") }),
+            );
           },
           panel._loading,
         ),
         panel._button(
-          "Remove preset",
+          t("devices.remove_preset"),
           () => {
             const nextGroups = groups.map((g, gi) => {
               if (gi !== groupIndex) return g;
@@ -577,7 +597,7 @@ export function renderVariableGroups(panel, content) {
               };
             });
             setPresetExpanded(groupId, preset.name, false);
-            panel._saveVariableGroups(nextGroups, `Preset ${presetDisplayName} removed.`);
+            panel._saveVariableGroups(nextGroups, t("devices.preset_removed", { name: presetDisplayName }));
           },
           panel._loading,
         ),
@@ -588,7 +608,7 @@ export function renderVariableGroups(panel, content) {
     });
 
     const addBtn = panel._button(
-      "Add preset",
+      t("devices.add_preset"),
       () => {
         const newName = `preset_${(group.presets || []).length + 1}`;
         const nextGroups = groups.map((g, gi) => {
@@ -604,7 +624,7 @@ export function renderVariableGroups(panel, content) {
         });
         panel._expandedGroups.add(groupId);
         setPresetExpanded(groupId, newName, true);
-        panel._saveVariableGroups(nextGroups, `Preset ${newName} added.`);
+        panel._saveVariableGroups(nextGroups, t("devices.preset_added", { name: newName }));
       },
       panel._loading,
     );

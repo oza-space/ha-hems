@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Configurer Home Energy Management System. Tous les paramètres sont gérés dans le panneau."
+      }
+    }
+  }
+}

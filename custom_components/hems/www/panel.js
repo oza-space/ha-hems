@@ -3,6 +3,12 @@ import {
   DOMAIN,
   PANEL_STYLES,
 } from "./constants.js";
+import {
+  ensureLocaleLoaded,
+  getLanguage,
+  isLocaleLoaded,
+  translate,
+} from "./i18n.js";
 import { renderAdvancedSettings } from "./advanced_settings_tab.js";
 import { renderDevices } from "./devices_tab.js";
 import {
@@ -43,6 +49,7 @@ class HemsPanel extends HTMLElement {
     this._historyLoading = new Set();
     this._lastHistoryFetch = {};
     this._historyRefreshTimer = null;
+    this._localeLang = "en";
     this._onVisibilityChange = () => {
       if (
         document.visibilityState === "visible" &&
@@ -65,7 +72,24 @@ class HemsPanel extends HTMLElement {
       .forEach((picker) => {
         picker.hass = hass;
       });
+    const nextLang = getLanguage(hass);
+    if (nextLang !== this._localeLang) {
+      this._localeLang = nextLang;
+      if (!isLocaleLoaded(nextLang)) {
+        ensureLocaleLoaded(hass).then(() => {
+          if (this.isConnected && this._started) {
+            this._render();
+          }
+        });
+      } else if (this.isConnected && this._started) {
+        this._render();
+      }
+    }
     this._start();
+  }
+
+  _t(key, params = null) {
+    return translate(this._hass, key, params);
   }
 
   _start() {
@@ -76,6 +100,12 @@ class HemsPanel extends HTMLElement {
       return;
     }
     this._started = true;
+    this._localeLang = getLanguage(this._hass);
+    ensureLocaleLoaded(this._hass).then(() => {
+      if (this.isConnected && this._started) {
+        this._render();
+      }
+    });
     document.addEventListener("visibilitychange", this._onVisibilityChange);
     this._historyRefreshTimer = setInterval(() => {
       if (this._activeTab === "priorities" && this._selectedEntryId) {
@@ -124,7 +154,7 @@ class HemsPanel extends HTMLElement {
       this._error = "";
       loaded = true;
     } catch (error) {
-      this._error = error.message || "Could not load Home Energy Management System settings.";
+      this._error = error.message || this._t("panel.load_error");
     } finally {
       this._loading = false;
       this._render();
@@ -291,7 +321,7 @@ class HemsPanel extends HTMLElement {
         unsubscribe();
       }
     } catch (error) {
-      this._error = error.message || "Could not subscribe to live status updates.";
+      this._error = error.message || this._t("panel.subscribe_error");
       this._render();
     }
   }
@@ -301,18 +331,18 @@ class HemsPanel extends HTMLElement {
     root.innerHTML = `
       <style>${PANEL_STYLES}</style>
       <main>
-        <h1>Home Energy Management System</h1>
+        <h1>${this._t("panel.title")}</h1>
         <div class="toolbar">
-          <label class="entry-selector">Configuration
+          <label class="entry-selector">${this._t("panel.configuration")}
             <select id="entry-selector"></select>
           </label>
         </div>
-        <nav class="tabs" aria-label="Home Energy Management System settings">
-          <button type="button" id="priorities-tab">Priorities</button>
-          <button type="button" id="devices-tab">Devices</button>
-          <button type="button" id="advanced-tab">Settings</button>
-          <button type="button" id="advanced-settings-tab">Advanced Settings</button>
-          <button type="button" id="dry-run-tab">Simulator</button>
+        <nav class="tabs" aria-label="${this._t("panel.nav_label")}">
+          <button type="button" id="priorities-tab">${this._t("panel.tab_priorities")}</button>
+          <button type="button" id="devices-tab">${this._t("panel.tab_devices")}</button>
+          <button type="button" id="advanced-tab">${this._t("panel.tab_settings")}</button>
+          <button type="button" id="advanced-settings-tab">${this._t("panel.tab_advanced_settings")}</button>
+          <button type="button" id="dry-run-tab">${this._t("panel.tab_simulator")}</button>
         </nav>
         <div id="notice"></div>
         <section id="content"></section>
@@ -401,7 +431,7 @@ class HemsPanel extends HTMLElement {
     if (!this._entry) {
       content.append(
         this._notice(
-          "No Home Energy Management System configuration is currently loaded.",
+          this._t("panel.no_config"),
           "muted",
         ),
       );
@@ -453,7 +483,7 @@ class HemsPanel extends HTMLElement {
       );
       this._message = successMessage;
     } catch (err) {
-      this._error = err?.message || "Failed to save variable device groups.";
+      this._error = err?.message || this._t("panel.save_groups_error");
     } finally {
       this._loading = false;
       this._render();
@@ -487,15 +517,17 @@ class HemsPanel extends HTMLElement {
     });
     switchLabel.append(
       switchInput,
-      document.createTextNode("Automation enabled"),
+      document.createTextNode(this._t("status.automation_enabled")),
     );
     card.append(switchLabel);
     const lastUpdated = this._entry.last_updated
       ? new Date(this._entry.last_updated).toLocaleString()
-      : "Never";
+      : this._t("status.never");
     const time = document.createElement("p");
     time.className = "muted";
-    time.textContent = `Last successful update: ${lastUpdated}`;
+    time.textContent = this._t("status.last_successful_update", {
+      time: lastUpdated,
+    });
     card.append(time);
     return card;
   }
@@ -512,11 +544,11 @@ class HemsPanel extends HTMLElement {
         settings,
       });
       this._settingsDraft = null;
-      this._message = "Settings saved.";
+      this._message = this._t("panel.save_settings_success");
       this._loading = false;
       await this._load();
     } catch (error) {
-      this._error = error.message || "Could not save settings.";
+      this._error = error.message || this._t("panel.save_settings_error");
       this._render();
     } finally {
       this._loading = false;
@@ -524,7 +556,7 @@ class HemsPanel extends HTMLElement {
     }
   }
 
-  async _saveDevices(profiles, successMessage = "Device profiles saved.") {
+  async _saveDevices(profiles, successMessage = null) {
     this._error = "";
     this._message = "";
     this._loading = true;
@@ -535,11 +567,11 @@ class HemsPanel extends HTMLElement {
         entry_id: this._entry.entry_id,
         devices: profiles,
       });
-      this._message = successMessage;
+      this._message = successMessage ?? this._t("panel.save_devices_success");
       this._loading = false;
       await this._load();
     } catch (error) {
-      this._error = error.message || "Could not save device profiles.";
+      this._error = error.message || this._t("panel.save_devices_error");
       this._render();
     } finally {
       this._loading = false;
@@ -564,11 +596,17 @@ class HemsPanel extends HTMLElement {
       const totalMinutes = Math.round(Number(hours) * 60);
       const formattedDuration = `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, "0")}`;
       this._message = enabled
-        ? `${profile.device_group_id} turned On and excluded from automation for ${formattedDuration}.`
-        : `${profile.device_group_id} turned Off and excluded from automation for ${formattedDuration}.`;
+        ? this._t("panel.override_on_success", {
+            group: profile.device_group_id,
+            duration: formattedDuration,
+          })
+        : this._t("panel.override_off_success", {
+            group: profile.device_group_id,
+            duration: formattedDuration,
+          });
       await this._load();
     } catch (error) {
-      this._error = error.message || "Could not set the device override.";
+      this._error = error.message || this._t("panel.override_error");
     } finally {
       this._loading = false;
       this._render();

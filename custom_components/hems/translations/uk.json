@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Налаштуйте Home Energy Management System. Усі налаштування керуються на панелі."
+      }
+    }
+  }
+}

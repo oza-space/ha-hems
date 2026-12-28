@@ -7,14 +7,15 @@ import {
 } from "./constants.js";
 
 export function renderAdvancedSettings(panel) {
+  const t = (key, params) => panel._t(key, params);
   const settings = panel._settingsDraft || panel._entry.settings;
   const form = document.createElement("form");
   form.className = "card settings-section";
   form.innerHTML = `
-    <h2>ADVANCED SETTINGS</h2>
+    <h2>${t("advanced.heading")}</h2>
     <div class="settings-grid" id="advanced-settings-fields"></div>
     <div class="form-actions">
-      <button class="primary" type="submit" ${panel._loading ? "disabled" : ""}>Save advanced settings</button>
+      <button class="primary" type="submit" ${panel._loading ? "disabled" : ""}>${t("advanced.save")}</button>
     </div>`;
 
   const fields = form.querySelector("#advanced-settings-fields");
@@ -56,27 +57,27 @@ export function renderAdvancedSettings(panel) {
   const debitStrategyGroup = document.createElement("fieldset");
   debitStrategyGroup.className = "settings-group";
   const strategyLegend = document.createElement("legend");
-  strategyLegend.textContent = "Debit control strategy";
+  strategyLegend.textContent = t("advanced.debit_strategy");
   const strategyGroupFields = document.createElement("div");
   strategyGroupFields.className = "settings-grid";
   debitStrategyGroup.append(strategyLegend, strategyGroupFields);
 
   const strategyLabel = document.createElement("label");
-  strategyLabel.textContent = "Debit control strategy";
+  strategyLabel.textContent = t("advanced.debit_strategy");
   const strategySelect = document.createElement("select");
   strategySelect.name = "algorithm.debit_strategy";
   strategySelect.disabled = panel._loading;
   for (const [value, labelText] of DEBIT_STRATEGIES) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = labelText;
+    option.textContent = t(`advanced.strategy_${value}`) || labelText;
     strategySelect.append(option);
   }
   strategySelect.value = settings.algorithm.debit_strategy;
   strategyLabel.append(strategySelect);
   const strategyDescEl = document.createElement("p");
   strategyDescEl.className = "field-description";
-  strategyDescEl.textContent = ADVANCED_SETTINGS_DESCRIPTIONS.debit_strategy;
+  strategyDescEl.textContent = t("advanced.desc_debit_strategy");
   strategyLabel.append(strategyDescEl);
   strategyGroupFields.append(strategyLabel);
   fields.append(debitStrategyGroup);
@@ -91,13 +92,15 @@ export function renderAdvancedSettings(panel) {
     )?.[0];
     const control = addField({
       name: `algorithm.${key}`,
-      labelText,
+      labelText: t(`settings.field_${key}`) || labelText,
       value: settings.algorithm[key],
       min,
       max,
       step,
       required,
-      description: ADVANCED_SETTINGS_DESCRIPTIONS[key],
+      description: ADVANCED_SETTINGS_DESCRIPTIONS[key]
+        ? t(`advanced.desc_${key}`)
+        : undefined,
       container: strategyGroupFields,
     });
     strategyFieldControls.push({ ...control, strategy, required });
@@ -115,11 +118,11 @@ export function renderAdvancedSettings(panel) {
 
   addField({
     name: "sensor_unavailable_timeout_seconds",
-    labelText: "Sensor unavailable timeout before shedding all devices (seconds)",
+    labelText: t("advanced.sensor_timeout"),
     value: settings.sensor_unavailable_timeout_seconds ?? 300,
     min: 0,
     step: "1",
-    description: ADVANCED_SETTINGS_DESCRIPTIONS.sensor_unavailable_timeout_seconds,
+    description: t("advanced.desc_sensor_unavailable_timeout_seconds"),
   });
 
   const advancedFields = ALGORITHM_FIELDS.filter(([key]) =>
@@ -129,13 +132,15 @@ export function renderAdvancedSettings(panel) {
   for (const [key, labelText, min, max, step, required = true] of advancedFields) {
     addField({
       name: `algorithm.${key}`,
-      labelText,
+      labelText: t(`settings.field_${key}`) || labelText,
       value: settings.algorithm[key],
       min,
       max,
       step,
       required,
-      description: ADVANCED_SETTINGS_DESCRIPTIONS[key],
+      description: ADVANCED_SETTINGS_DESCRIPTIONS[key]
+        ? t(`advanced.desc_${key}`)
+        : undefined,
     });
   }
 

@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Konfigurera Home Energy Management System. Alla inställningar hanteras i panelen."
+      }
+    }
+  }
+}

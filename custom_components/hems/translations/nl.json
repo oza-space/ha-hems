@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Stel Home Energy Management System in. Alle instellingen worden beheerd in het paneel."
+      }
+    }
+  }
+}

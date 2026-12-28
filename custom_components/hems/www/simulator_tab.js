@@ -4,6 +4,7 @@ import {
 } from "./constants.js";
 
 export function renderDryRun(panel, content) {
+  const t = (key, params) => panel._t(key, params);
   const entryChanged = panel._dryRunEntryId !== panel._entry.entry_id;
   const configSignature = JSON.stringify({
     devices: panel._entry.devices,
@@ -26,8 +27,7 @@ export function renderDryRun(panel, content) {
   section.className = "card";
   const dayHelp = document.createElement("p");
   dayHelp.className = "muted";
-  dayHelp.textContent =
-    "Replays the current local day in one-minute steps using the configured solar array peak output and the shared allocation engine. Sunrise and sunset are calculated from today's date and configured coordinates. Overcast days have rapid cloud fluctuations; the mid-morning cloud profile starts clear before cloud cover arrives. Charging is capped at 4 kW. The replay ignores saved overrides and never controls devices.";
+  dayHelp.textContent = t("sim.help");
   section.append(dayHelp);
 
   const layout = document.createElement("div");
@@ -43,18 +43,18 @@ export function renderDryRun(panel, content) {
   const dayControls = document.createElement("div");
   dayControls.className = "day-generation-controls";
   const weatherLabel = document.createElement("label");
-  weatherLabel.textContent = "Full-day weather profile";
+  weatherLabel.textContent = t("sim.weather_profile");
   const weatherSelect = document.createElement("select");
   weatherSelect.name = "weather_profile";
-  for (const [value, labelText] of [
-    ["clear", "Clear sunny day"],
-    ["slightly_cloudy", "Slightly cloudy day"],
-    ["cloudy", "Cloudy overcast day"],
-    ["partly_cloudy", "Cloud cover from mid-morning"],
+  for (const [value, labelKey] of [
+    ["clear", "sim.weather_clear"],
+    ["slightly_cloudy", "sim.weather_slightly_cloudy"],
+    ["cloudy", "sim.weather_cloudy"],
+    ["partly_cloudy", "sim.weather_partly_cloudy"],
   ]) {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = labelText;
+    option.textContent = t(labelKey);
     weatherSelect.append(option);
   }
   weatherLabel.append(weatherSelect);
@@ -63,8 +63,8 @@ export function renderDryRun(panel, content) {
   dayButton.id = "day-simulation-run";
   dayButton.className = "primary";
   dayButton.textContent = panel._daySimulationPending
-    ? "Simulating day..."
-    : "Simulate full day";
+    ? t("sim.simulating")
+    : t("sim.simulate_day");
   dayButton.disabled = panel._daySimulationPending;
   dayButton.addEventListener("click", () => {
     runDaySimulation(panel, weatherSelect.value);
@@ -84,7 +84,7 @@ export function renderDryRun(panel, content) {
   const timeHeading = document.createElement("span");
   timeHeading.className = "range-heading";
   const timeTitle = document.createElement("span");
-  timeTitle.textContent = "Replay cursor";
+  timeTitle.textContent = t("sim.replay_cursor");
   const timeValue = document.createElement("strong");
   timeValue.id = "day-simulation-time-value";
   timeValue.textContent = formatDryRunTime(
@@ -99,7 +99,7 @@ export function renderDryRun(panel, content) {
   timeInput.step = "0.0166667";
   timeInput.value = String(panel._dryRunInputs.test_time_hours);
   timeInput.disabled = (panel._daySimulationResult?.samples?.length ?? 0) < 2;
-  timeInput.setAttribute("aria-label", "Replay cursor time (24:00 is midnight)");
+  timeInput.setAttribute("aria-label", t("sim.replay_cursor_aria"));
   timeInput.addEventListener("input", () => {
     stopDaySimulationPlayback(panel);
     panel._dryRunInputs.test_time_hours = Number(timeInput.value);
@@ -119,7 +119,7 @@ export function renderDryRun(panel, content) {
   const playButton = document.createElement("button");
   playButton.type = "button";
   playButton.id = "day-simulation-play-toggle";
-  playButton.textContent = "Play full-day replay";
+  playButton.textContent = t("sim.play");
   playButton.addEventListener("click", () => {
     if (panel._daySimulationPlaying) {
       stopDaySimulationPlayback(panel);
@@ -171,6 +171,7 @@ export function formatDryRunTime(hours) {
 }
 
 export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
+  const t = (key, params) => panel._t(key, params);
   const devicesContainer = panel.shadowRoot.querySelector("#dry-run-devices");
   if (!devicesContainer) {
     return;
@@ -178,7 +179,7 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
   let table = devicesContainer.querySelector(".simulation-table");
   if (!table) {
     const heading = document.createElement("h2");
-    heading.textContent = "Automatic device preview";
+    heading.textContent = t("sim.device_preview");
     devicesContainer.append(heading);
     const tableWrap = document.createElement("div");
     tableWrap.className = "table-wrap";
@@ -186,8 +187,8 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
     table.className = "simulation-table";
     table.innerHTML = `
       <thead><tr>
-        <th>Priority</th><th>Device profile</th><th>Group</th>
-        <th>Power (kW)</th>
+        <th>${t("sim.col_priority")}</th><th>${t("sim.col_profile")}</th><th>${t("sim.col_group")}</th>
+        <th>${t("sim.col_power")}</th>
       </tr></thead>`;
     table.append(document.createElement("tbody"));
     tableWrap.append(table);
@@ -209,7 +210,7 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
       row.dataset.empty = "true";
       const cell = row.insertCell();
       cell.colSpan = 4;
-      cell.textContent = "No device profiles are configured.";
+      cell.textContent = t("sim.empty_profiles");
     } else {
       profiles.forEach((profile) => {
         const row = body.insertRow();
@@ -259,6 +260,7 @@ export function renderSimulationSampleTable(panel, enabledProfileIds = []) {
 }
 
 export async function runDaySimulation(panel, weatherProfile) {
+  const t = (key, params) => panel._t(key, params);
   stopDaySimulationPlayback(panel);
   panel._daySimulationError = "";
   panel._daySimulationPending = true;
@@ -267,7 +269,7 @@ export async function runDaySimulation(panel, weatherProfile) {
   const button = panel.shadowRoot.querySelector("#day-simulation-run");
   if (button) {
     button.disabled = true;
-    button.textContent = "Simulating day...";
+    button.textContent = t("sim.simulating");
   }
   try {
     panel._daySimulationResult = await panel._hass.callWS({
@@ -281,14 +283,14 @@ export async function runDaySimulation(panel, weatherProfile) {
     panel._daySimulationIndex = 0;
   } catch (error) {
     panel._daySimulationError =
-      error.message || "Could not simulate the selected day.";
+      error.message || t("sim.error");
   } finally {
     panel._daySimulationPending = false;
     renderDaySimulationResults(panel);
     const currentButton = panel.shadowRoot.querySelector("#day-simulation-run");
     if (currentButton) {
       currentButton.disabled = false;
-      currentButton.textContent = "Simulate full day";
+      currentButton.textContent = t("sim.simulate_day");
     }
     if (panel._daySimulationResult) {
       startDaySimulationPlayback(panel);
@@ -336,8 +338,8 @@ export function updateDaySimulationPlaybackButton(panel) {
     return;
   }
   button.textContent = panel._daySimulationPlaying
-    ? "Pause"
-    : "Play full-day replay";
+    ? panel._t("sim.pause")
+    : panel._t("sim.play");
   button.disabled =
     panel._daySimulationPending ||
     (panel._daySimulationResult?.samples?.length ?? 0) < 2;
@@ -393,23 +395,24 @@ export function updateDaySimulationSample(panel) {
 }
 
 export function updateDryRunMetrics(panel, sample) {
+  const t = (key, params) => panel._t(key, params);
   const container = panel.shadowRoot.querySelector("#dry-run-results");
   if (!container) {
     return;
   }
   let values = container.querySelector(".simulation-values");
   const metrics = [
-    ["Test date and time", new Date(sample.time).toLocaleString()],
-    ["Solar production", `${sample.solar_production_kw.toFixed(2)} kW`],
-    ["Extra load", `${sample.extra_load_kw.toFixed(2)} kW`],
-    ["Total load", `${sample.load_consumption_kw.toFixed(2)} kW`],
-    ["Grid import", `${sample.import_from_grid_kw.toFixed(2)} kW`],
-    ["Grid export", `${sample.export_to_grid_kw.toFixed(2)} kW`],
-    ["Battery charging", `${sample.battery_charging_kw.toFixed(2)} kW`],
-    ["Battery discharging", `${sample.battery_discharging_kw.toFixed(2)} kW`],
-    ["Battery state of charge", `${sample.battery_soc_percent.toFixed(1)} %`],
+    [t("sim.metric_time"), new Date(sample.time).toLocaleString()],
+    [t("sim.metric_solar"), `${sample.solar_production_kw.toFixed(2)} kW`],
+    [t("sim.metric_extra_load"), `${sample.extra_load_kw.toFixed(2)} kW`],
+    [t("sim.metric_total_load"), `${sample.load_consumption_kw.toFixed(2)} kW`],
+    [t("sim.metric_grid_import"), `${sample.import_from_grid_kw.toFixed(2)} kW`],
+    [t("sim.metric_grid_export"), `${sample.export_to_grid_kw.toFixed(2)} kW`],
+    [t("sim.metric_battery_charging"), `${sample.battery_charging_kw.toFixed(2)} kW`],
+    [t("sim.metric_battery_discharging"), `${sample.battery_discharging_kw.toFixed(2)} kW`],
+    [t("sim.metric_battery_soc"), `${sample.battery_soc_percent.toFixed(1)} %`],
     [
-      "Weighted debit (available power)",
+      t("sim.metric_weighted_debit"),
       `${sample.weighted_debit_kw.toFixed(2)} kW`,
     ],
   ];
@@ -434,6 +437,7 @@ export function updateDryRunMetrics(panel, sample) {
 }
 
 export function renderDaySimulationResults(panel) {
+  const t = (key, params) => panel._t(key, params);
   updateDaySimulationPlaybackButton(panel);
   const container = panel.shadowRoot.querySelector("#day-simulation-results");
   const metricsContainer = panel.shadowRoot.querySelector("#dry-run-results");
@@ -447,8 +451,7 @@ export function renderDaySimulationResults(panel) {
     return;
   }
   if (panel._daySimulationPending) {
-    container.textContent =
-      "Simulating the selected local day in one-minute steps. This is a read-only preview.";
+    container.textContent = t("sim.simulating_detail");
     metricsContainer?.replaceChildren();
     return;
   }
@@ -460,8 +463,17 @@ export function renderDaySimulationResults(panel) {
     return;
   }
   container.replaceChildren();
+  const weatherKeyMap = {
+    clear: "sim.weather_clear",
+    slightly_cloudy: "sim.weather_slightly_cloudy",
+    cloudy: "sim.weather_cloudy",
+    partly_cloudy: "sim.weather_partly_cloudy",
+  };
+  const profileLabel = weatherKeyMap[result.weather_profile]
+    ? t(weatherKeyMap[result.weather_profile])
+    : result.weather_profile.replaceAll("_", " ");
   const heading = document.createElement("h2");
-  heading.textContent = `Full-day replay: ${result.weather_profile.replaceAll("_", " ")}`;
+  heading.textContent = t("sim.replay_heading", { profile: profileLabel });
   container.append(heading);
   if (!result.samples.length) {
     return;
@@ -469,10 +481,10 @@ export function renderDaySimulationResults(panel) {
   const cutoff = document.createElement("p");
   cutoff.className = "muted";
   cutoff.textContent = result.summary.sunset_cutoff_time
-    ? `Estimated local sunset cutoff: ${result.summary.sunset_cutoff_time.slice(11, 16)}`
-    : "No sunset crossing occurs on this selected local date.";
+    ? t("sim.sunset_cutoff", { time: result.summary.sunset_cutoff_time.slice(11, 16) })
+    : t("sim.no_sunset");
   container.append(cutoff);
-  renderSolarProductionCurve(container, result);
+  renderSolarProductionCurve(container, result, t);
   panel._daySimulationIndex = Math.min(
     panel._daySimulationIndex,
     result.samples.length - 1,
@@ -480,7 +492,7 @@ export function renderDaySimulationResults(panel) {
   updateDaySimulationSample(panel);
 }
 
-export function renderSolarProductionCurve(container, result) {
+export function renderSolarProductionCurve(container, result, t = (k) => k) {
   const namespace = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(namespace, "svg");
   svg.classList.add("solar-production-curve");
@@ -488,7 +500,7 @@ export function renderSolarProductionCurve(container, result) {
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
-    "Solar production and debit controller curves for the selected day, in kilowatts",
+    t("sim.chart_aria"),
   );
 
   const plot = { left: 52, right: 884, top: 16, bottom: 178 };
@@ -611,8 +623,8 @@ export function renderSolarProductionCurve(container, result) {
   const legend = document.createElement("div");
   legend.className = "simulation-chart-legend";
   for (const [label, className] of [
-    ["Solar production", ""],
-    ["Debit controller", "debit-legend"],
+    [t("sim.legend_solar"), ""],
+    [t("sim.legend_debit"), "debit-legend"],
   ]) {
     const item = document.createElement("span");
     const swatch = document.createElement("i");

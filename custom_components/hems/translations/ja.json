@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "Home Energy Management System を設定します。すべての設定はパネルで管理されます。"
+      }
+    }
+  }
+}

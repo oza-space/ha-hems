@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Energy Management System",
+        "description": "设置 Home Energy Management System。所有设置均在面板中管理。"
+      }
+    }
+  }
+}
