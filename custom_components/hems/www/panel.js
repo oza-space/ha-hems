@@ -2,7 +2,6 @@ import {
   DETECTED_POWER_UNIT_SCALES,
   DOMAIN,
   PANEL_STYLES,
-  STATUS_EVENT,
 } from "./constants.js";
 import { renderAdvancedSettings } from "./advanced_settings_tab.js";
 import { renderDevices } from "./devices_tab.js";
@@ -102,6 +101,10 @@ class HemsPanel extends HTMLElement {
     return this._entries.find(
       (entry) => entry.entry_id === this._selectedEntryId,
     );
+  }
+
+  get _isAdmin() {
+    return Boolean(this._hass?.user?.is_admin);
   }
 
   async _load() {
@@ -248,31 +251,31 @@ class HemsPanel extends HTMLElement {
 
   async _subscribe() {
     try {
-      const unsubscribe = await this._hass.connection.subscribeEvents(
-        (event) => {
+      const unsubscribe = await this._hass.connection.subscribeMessage(
+        (data) => {
           const entry = this._entries.find(
-            (item) => item.entry_id === event.data.entry_id,
+            (item) => item.entry_id === data.entry_id,
           );
           if (!entry) {
             return;
           }
-          entry.enabled_profile_ids = event.data.enabled_profile_ids;
-          entry.enabled_device_power_kw = event.data.enabled_device_power_kw;
-          if ("enabled" in event.data) {
-            entry.enabled = event.data.enabled;
+          entry.enabled_profile_ids = data.enabled_profile_ids;
+          entry.enabled_device_power_kw = data.enabled_device_power_kw;
+          if ("enabled" in data) {
+            entry.enabled = data.enabled;
           }
-          if ("device_states" in event.data) {
-            entry.device_states = event.data.device_states;
+          if ("device_states" in data) {
+            entry.device_states = data.device_states;
           }
-          if ("sensor_warnings" in event.data) {
-            entry.sensor_warnings = event.data.sensor_warnings;
+          if ("sensor_warnings" in data) {
+            entry.sensor_warnings = data.sensor_warnings;
           }
-          if ("instant_values" in event.data) {
-            entry.instant_values = event.data.instant_values;
+          if ("instant_values" in data) {
+            entry.instant_values = data.instant_values;
           }
           entry.available = true;
-          entry.last_updated = event.data.last_updated;
-          this._applyLiveHistoryUpdate(entry, event.data);
+          entry.last_updated = data.last_updated;
+          this._applyLiveHistoryUpdate(entry, data);
           if (
             entry.entry_id === this._selectedEntryId &&
             this._activeTab === "priorities"
@@ -280,7 +283,7 @@ class HemsPanel extends HTMLElement {
             updatePrioritiesLive(this);
           }
         },
-        STATUS_EVENT,
+        { type: `${DOMAIN}/subscribe_status` },
       );
       if (this.isConnected) {
         this._eventUnsubscribe = unsubscribe;
@@ -343,11 +346,18 @@ class HemsPanel extends HTMLElement {
       this._fetchHistory(this._selectedEntryId, { force: true });
     });
 
+    const isAdmin = this._isAdmin;
+    if (!isAdmin && this._activeTab !== "priorities") {
+      this._activeTab = "priorities";
+      window.sessionStorage.setItem(`${DOMAIN}_active_tab`, this._activeTab);
+    }
+
     const prioritiesTab = root.querySelector("#priorities-tab");
     const devicesTab = root.querySelector("#devices-tab");
     const dryRunTab = root.querySelector("#dry-run-tab");
     const advancedTab = root.querySelector("#advanced-tab");
     const advancedSettingsTab = root.querySelector("#advanced-settings-tab");
+    root.querySelector(".tabs").hidden = !isAdmin;
     prioritiesTab.classList.toggle("active", this._activeTab === "priorities");
     devicesTab.classList.toggle("active", this._activeTab === "devices");
     dryRunTab.classList.toggle("active", this._activeTab === "dry-run");

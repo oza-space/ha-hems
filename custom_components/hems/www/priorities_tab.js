@@ -706,7 +706,7 @@ export function updatePrioritiesLive(panel) {
   const switchInput = root.querySelector("#main-automation-switch");
   if (switchInput) {
     switchInput.checked = panel._entry.enabled !== false;
-    switchInput.disabled = panel._loading;
+    switchInput.disabled = panel._loading || !panel._isAdmin;
   }
   const timeEl = root.querySelector("#priorities-last-updated");
   if (timeEl) {
@@ -768,7 +768,7 @@ export function renderPriorities(panel, content) {
   switchInput.type = "checkbox";
   switchInput.id = "main-automation-switch";
   switchInput.checked = panel._entry.enabled !== false;
-  switchInput.disabled = panel._loading;
+  switchInput.disabled = panel._loading || !panel._isAdmin;
   switchInput.addEventListener("change", () => {
     panel._saveSettings({
       ...panel._entry.settings,
@@ -871,21 +871,23 @@ export function renderPriorities(panel, content) {
     if (isOverrideOpen) {
       overrideBtn.classList.add("active");
     }
-    group.append(
-      overrideBtn,
-      createIconButton(
-        ICON_UP,
-        `Move ${profile.profile_id} up`,
-        () => panel._move(index, -1),
-        panel._loading || index === 0,
-      ),
-      createIconButton(
-        ICON_DOWN,
-        `Move ${profile.profile_id} down`,
-        () => panel._move(index, 1),
-        panel._loading || index === devices.length - 1,
-      ),
-    );
+    group.append(overrideBtn);
+    if (panel._isAdmin) {
+      group.append(
+        createIconButton(
+          ICON_UP,
+          `Move ${profile.profile_id} up`,
+          () => panel._move(index, -1),
+          panel._loading || index === 0,
+        ),
+        createIconButton(
+          ICON_DOWN,
+          `Move ${profile.profile_id} down`,
+          () => panel._move(index, 1),
+          panel._loading || index === devices.length - 1,
+        ),
+      );
+    }
     actionsCell.append(group);
     row.append(actionsCell);
     body.append(row);
@@ -938,20 +940,23 @@ export function renderPriorities(panel, content) {
 
       const onBtn = panel._button("On", () => applyOverride(true), panel._loading);
       const offBtn = panel._button("Off", () => applyOverride(false), panel._loading);
-      const removeBtn = panel._button(
-        "Remove",
-        () => {
-          panel._openOverrideId = null;
-          const nextDevices = devices.filter((_, i) => i !== index);
-          panel._saveDevices(
-            nextDevices,
-            `${profile.profile_id} removed from priorities.`,
-          );
-        },
-        panel._loading,
-      );
-      removeBtn.style.marginLeft = "auto";
-      menu.append(durationSelect, onBtn, offBtn, removeBtn);
+      menu.append(durationSelect, onBtn, offBtn);
+      if (panel._isAdmin) {
+        const removeBtn = panel._button(
+          "Remove",
+          () => {
+            panel._openOverrideId = null;
+            const nextDevices = devices.filter((_, i) => i !== index);
+            panel._saveDevices(
+              nextDevices,
+              `${profile.profile_id} removed from priorities.`,
+            );
+          },
+          panel._loading,
+        );
+        removeBtn.style.marginLeft = "auto";
+        menu.append(removeBtn);
+      }
       subCell.append(menu);
       subRow.append(subCell);
       body.append(subRow);
@@ -975,50 +980,52 @@ export function renderPriorities(panel, content) {
   table.append(body);
   tableCard.append(table);
 
-  // Add preset bar
-  const usedIds = new Set(devices.map((d) => d.profile_id));
-  const addablePresets = availablePresets.filter((id) => !usedIds.has(id));
-  const addBar = document.createElement("div");
-  addBar.className = "actions priorities-add-bar";
-  const addSelect = document.createElement("select");
-  addSelect.setAttribute("aria-label", "Preset to add");
-  for (const optionId of addablePresets) {
-    const opt = document.createElement("option");
-    opt.value = optionId;
-    opt.textContent = optionId;
-    addSelect.append(opt);
+  // Add preset bar (admin only)
+  if (panel._isAdmin) {
+    const usedIds = new Set(devices.map((d) => d.profile_id));
+    const addablePresets = availablePresets.filter((id) => !usedIds.has(id));
+    const addBar = document.createElement("div");
+    addBar.className = "actions priorities-add-bar";
+    const addSelect = document.createElement("select");
+    addSelect.setAttribute("aria-label", "Preset to add");
+    for (const optionId of addablePresets) {
+      const opt = document.createElement("option");
+      opt.value = optionId;
+      opt.textContent = optionId;
+      addSelect.append(opt);
+    }
+    addSelect.disabled = panel._loading || addablePresets.length === 0;
+    const addBtn = panel._button(
+      "Add preset",
+      () => {
+        const presetId = addSelect.value;
+        if (!presetId) return;
+        const meta = presetMeta.get(presetId) || {};
+        const nextDevices = [
+          ...devices,
+          {
+            profile_id: presetId,
+            device_group_id: meta.group_id || presetId,
+            preset_name: meta.preset_name || "",
+          },
+        ];
+        panel._saveDevices(nextDevices, `${presetId} added to priorities.`);
+      },
+      panel._loading || addablePresets.length === 0,
+    );
+    addBtn.classList.add("primary");
+    addBar.append(addSelect, addBtn);
+    if (addablePresets.length === 0) {
+      const hint = document.createElement("span");
+      hint.className = "muted";
+      hint.textContent =
+        availablePresets.length === 0
+          ? "Add a device in the Devices tab first."
+          : "All presets are already in the priority list.";
+      addBar.append(hint);
+    }
+    tableCard.append(addBar);
   }
-  addSelect.disabled = panel._loading || addablePresets.length === 0;
-  const addBtn = panel._button(
-    "Add preset",
-    () => {
-      const presetId = addSelect.value;
-      if (!presetId) return;
-      const meta = presetMeta.get(presetId) || {};
-      const nextDevices = [
-        ...devices,
-        {
-          profile_id: presetId,
-          device_group_id: meta.group_id || presetId,
-          preset_name: meta.preset_name || "",
-        },
-      ];
-      panel._saveDevices(nextDevices, `${presetId} added to priorities.`);
-    },
-    panel._loading || addablePresets.length === 0,
-  );
-  addBtn.classList.add("primary");
-  addBar.append(addSelect, addBtn);
-  if (addablePresets.length === 0) {
-    const hint = document.createElement("span");
-    hint.className = "muted";
-    hint.textContent =
-      availablePresets.length === 0
-        ? "Add a device in the Devices tab first."
-        : "All presets are already in the priority list.";
-    addBar.append(hint);
-  }
-  tableCard.append(addBar);
 
   // Right: single-column instant values
   const instantCard = document.createElement("section");

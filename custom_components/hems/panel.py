@@ -11,7 +11,7 @@ import voluptuous as vol
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -19,6 +19,7 @@ from .const import (
     PANEL_STATIC_URL,
     PANEL_URL_PATH,
     PANEL_WEB_COMPONENT,
+    STATUS_UPDATE_EVENT,
 )
 from .coordinator import HemsCoordinator
 from .device_config import (
@@ -54,6 +55,7 @@ WS_SAVE_VARIABLE_GROUPS = f"{DOMAIN}/save_variable_groups"
 WS_SAVE_SETTINGS = f"{DOMAIN}/save_settings"
 WS_SET_OVERRIDE = f"{DOMAIN}/set_device_override"
 WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
+WS_SUBSCRIBE_STATUS = f"{DOMAIN}/subscribe_status"
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -87,6 +89,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, websocket_save_settings)
         websocket_api.async_register_command(hass, websocket_set_device_override)
         websocket_api.async_register_command(hass, websocket_simulate_day)
+        websocket_api.async_register_command(hass, websocket_subscribe_status)
         domain_data["commands_registered"] = True
 
     if not domain_data.get("panel_registered"):
@@ -98,7 +101,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
             sidebar_icon="mdi:solar-power",
             module_url=f"{versioned_static_url}/panel.js",
             config_panel_domain=DOMAIN,
-            require_admin=True,
+            require_admin=False,
         )
         domain_data["panel_registered"] = True
 
@@ -117,7 +120,6 @@ def async_remove_panel(hass: HomeAssistant) -> None:
         probatio.Required("type"): WS_GET_CONFIG,
     }
 )
-@websocket_api.require_admin
 @callback
 def websocket_get_config(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -172,7 +174,6 @@ def websocket_get_config(
         probatio.Required("entry_id"): str,
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_get_history(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -489,7 +490,6 @@ async def websocket_save_settings(
         probatio.Required("hours"): vol.Any(int, float),
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def websocket_set_device_override(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -603,6 +603,27 @@ def websocket_simulate_day(
         return
 
     connection.send_result(msg["id"], simulation)
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): WS_SUBSCRIBE_STATUS,
+    }
+)
+@callback
+def websocket_subscribe_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Subscribe to live HEMS status updates for authenticated users."""
+
+    @callback
+    def forward_status(event: Event) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], event.data))
+
+    connection.subscriptions[msg["id"]] = hass.bus.async_listen(
+        STATUS_UPDATE_EVENT, forward_status
+    )
+    connection.send_result(msg["id"])
 
 
 def _get_coordinators(
