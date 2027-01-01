@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "기기 수동 재정의를 설정할 수 없습니다.",
   "panel.override_on_success": "{group}을(를) 켜고 {duration} 동안 자동화에서 제외했습니다.",
   "panel.override_off_success": "{group}을(를) 끄고 {duration} 동안 자동화에서 제외했습니다.",
+  "panel.default_coordinates_warning": "Home Assistant 좌표가 설정되어 있지 않아 시간대 기반 기본 좌표({latitude}, {longitude})를 사용합니다.",
 
   // Common status & notices
   "status.automation_enabled": "자동화 활성화됨",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "설정 저장",
   "settings.group_location": "위치 및 패널 기울기",
   "settings.group_battery": "배터리",
-  "settings.latitude": "현재 사용 중인 위도 (변경하여 재정의)",
-  "settings.longitude": "현재 사용 중인 경도 (변경하여 재정의)",
   "settings.panel_tilt_degrees": "수평 기준 패널 기울기 (도)",
   "settings.unit": "단위",
   "settings.power_unit_auto": "자동 (센서에서 감지)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID 최대 데빗 감소율 (kW/분)",
   "settings.field_pid_max_increase_kw_per_minute": "PID 최대 데빗 증가율 (kW/분)",
   "settings.field_pid_deficit_persistence_minutes": "PID 차단 전 지속 부족 시간 (분)",
-  "settings.desc_latitude": "설치 위치 위도(-90~90). 비워 두면 Home Assistant 위치를 사용합니다.",
-  "settings.desc_longitude": "설치 위치 경도(-180~180). 비워 두면 Home Assistant 위치를 사용합니다.",
   "settings.desc_panel_tilt_degrees": "일조량 추정에 사용되는 태양광 패널 기울기(0° 수평, 90° 수직).",
   "settings.desc_solar_peak_power_kw": "선택 사항인 태양광 정격 피크 출력(kW). 일일 출력 예측을 활성화합니다.",
   "settings.desc_battery_charging_upper_percent": "기기에 전력을 할당하기 위해 배터리 충전을 일시 중지하는 잔량(%).",

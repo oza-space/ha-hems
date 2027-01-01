@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Não foi possível definir a substituição manual do dispositivo.",
   "panel.override_on_success": "{group} ligado e excluído da automatização durante {duration}.",
   "panel.override_off_success": "{group} desligado e excluído da automatização durante {duration}.",
+  "panel.default_coordinates_warning": "As coordenadas do Home Assistant não estão definidas; estão a ser usadas coordenadas predefinidas ({latitude}, {longitude}) com base no fuso horário.",
 
   // Common status & notices
   "status.automation_enabled": "Automatização ativada",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Guardar definições",
   "settings.group_location": "Localização e inclinação dos painéis",
   "settings.group_battery": "Bateria",
-  "settings.latitude": "Latitude atual (alterar para substituir)",
-  "settings.longitude": "Longitude atual (alterar para substituir)",
   "settings.panel_tilt_degrees": "Inclinação dos painéis face à horizontal (graus)",
   "settings.unit": "Unidade",
   "settings.power_unit_auto": "Auto (detetar do sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Redução máx. de débito PID (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Aumento máx. de débito PID (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "Défice persistente PID antes de desligar (minutos)",
-  "settings.desc_latitude": "Latitude do local em graus (-90 a 90). Deixe em branco para usar a localização do Home Assistant.",
-  "settings.desc_longitude": "Longitude do local em graus (-180 a 180). Deixe em branco para usar a localização do Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Ângulo de inclinação dos painéis solares (0° plano, 90° vertical) usado para estimar a exposição solar.",
   "settings.desc_solar_peak_power_kw": "Potência de pico nominal opcional da instalação solar (kW). Ativa a previsão diária.",
   "settings.desc_battery_charging_upper_percent": "Nível de carga (%) acima do qual o carregamento da bateria é pausado para libertar energia aos dispositivos.",

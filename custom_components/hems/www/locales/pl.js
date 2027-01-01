@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Nie udało się ustawić nadpisania urządzenia.",
   "panel.override_on_success": "{group} włączone i wykluczone z automatyzacji na {duration}.",
   "panel.override_off_success": "{group} wyłączone i wykluczone z automatyzacji na {duration}.",
+  "panel.default_coordinates_warning": "Współrzędne Home Assistant nie są ustawione; używane są domyślne współrzędne ({latitude}, {longitude}) na podstawie strefy czasowej.",
 
   // Common status & notices
   "status.automation_enabled": "Automatyzacja włączona",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Zapisz ustawienia",
   "settings.group_location": "Lokalizacja i kąt nachylenia paneli",
   "settings.group_battery": "Bateria",
-  "settings.latitude": "Bieżąca szerokość geograficzna (zmień, aby nadpisać)",
-  "settings.longitude": "Bieżąca długość geograficzna (zmień, aby nadpisać)",
   "settings.panel_tilt_degrees": "Nachylenie paneli względem poziomu (stopnie)",
   "settings.unit": "Jednostka",
   "settings.power_unit_auto": "Auto (wykryj z sensora)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Maks. spadek debit PID (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Maks. wzrost debit PID (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "Czas trwania deficytu PID przed odłączeniem (minuty)",
-  "settings.desc_latitude": "Szerokość geograficzna w stopniach (-90 do 90). Zostaw puste, aby użyć lokalizacji Home Assistant.",
-  "settings.desc_longitude": "Długość geograficzna w stopniach (-180 do 180). Zostaw puste, aby użyć lokalizacji Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Kąt nachylenia paneli słonecznych (0° płasko, 90° pionowo) do szacowania nasłonecznienia.",
   "settings.desc_solar_peak_power_kw": "Opcjonalna moc szczytowa instalacji fotowoltaicznej (kW). Włącza prognozę dzienną.",
   "settings.desc_battery_charging_upper_percent": "Poziom naładowania (%), powyżej którego ładowanie baterii jest wstrzymywane, aby zasilić urządzenia.",

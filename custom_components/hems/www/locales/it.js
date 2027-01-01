@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Impossibile impostare la forzatura del dispositivo.",
   "panel.override_on_success": "{group} acceso ed escluso dall’automazione per {duration}.",
   "panel.override_off_success": "{group} spento ed escluso dall’automazione per {duration}.",
+  "panel.default_coordinates_warning": "Le coordinate di Home Assistant non sono impostate; vengono usate le coordinate predefinite ({latitude}, {longitude}) in base al fuso orario.",
 
   // Common status & notices
   "status.automation_enabled": "Automazione attivata",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Salva impostazioni",
   "settings.group_location": "Posizione e inclinazione pannelli",
   "settings.group_battery": "Batteria",
-  "settings.latitude": "Latitudine attuale (modifica per sovrascrivere)",
-  "settings.longitude": "Longitudine attuale (modifica per sovrascrivere)",
   "settings.panel_tilt_degrees": "Inclinazione pannelli dall’orizzontale (gradi)",
   "settings.unit": "Unità",
   "settings.power_unit_auto": "Auto (rileva dal sensore)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Riduzione max debito PID (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Aumento max debito PID (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "Deficit persistente PID prima dello scollegamento (minuti)",
-  "settings.desc_latitude": "Latitudine del sito in gradi (-90 a 90). Lascia vuoto per usare la posizione di Home Assistant.",
-  "settings.desc_longitude": "Longitudine del sito in gradi (-180 a 180). Lascia vuoto per usare la posizione di Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Angolo di inclinazione dei pannelli solari (0° piano, 90° verticale) per stimare l’esposizione solare.",
   "settings.desc_solar_peak_power_kw": "Potenza di picco nominale opzionale dell’impianto solare (kW). Abilita la previsione giornaliera.",
   "settings.desc_battery_charging_upper_percent": "Livello di carica (%) oltre il quale la carica della batteria viene sospesa per alimentare i dispositivi.",

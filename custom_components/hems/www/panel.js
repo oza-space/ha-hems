@@ -300,17 +300,27 @@ class HemsPanel extends HTMLElement {
           if ("sensor_warnings" in data) {
             entry.sensor_warnings = data.sensor_warnings;
           }
+          if ("effective_coordinates" in data) {
+            entry.effective_coordinates = data.effective_coordinates;
+          }
+          let coordinatesFlagChanged = false;
+          if ("using_default_coordinates" in data) {
+            coordinatesFlagChanged =
+              entry.using_default_coordinates !== data.using_default_coordinates;
+            entry.using_default_coordinates = data.using_default_coordinates;
+          }
           if ("instant_values" in data) {
             entry.instant_values = data.instant_values;
           }
           entry.available = true;
           entry.last_updated = data.last_updated;
           this._applyLiveHistoryUpdate(entry, data);
-          if (
-            entry.entry_id === this._selectedEntryId &&
-            this._activeTab === "priorities"
-          ) {
-            updatePrioritiesLive(this);
+          if (entry.entry_id === this._selectedEntryId) {
+            if (coordinatesFlagChanged) {
+              this._render();
+            } else if (this._activeTab === "priorities") {
+              updatePrioritiesLive(this);
+            }
           }
         },
         { type: `${DOMAIN}/subscribe_status` },
@@ -353,6 +363,19 @@ class HemsPanel extends HTMLElement {
       notice.append(this._notice(this._error, "error"));
     } else if (this._message) {
       notice.append(this._notice(this._message, "success"));
+    }
+    if (this._entry?.using_default_coordinates) {
+      const lat = Number(this._entry.effective_coordinates?.latitude ?? 0).toFixed(2);
+      const lon = Number(this._entry.effective_coordinates?.longitude ?? 0).toFixed(2);
+      notice.append(
+        this._notice(
+          `⚠️ ${this._t("panel.default_coordinates_warning", {
+            latitude: lat,
+            longitude: lon,
+          })}`,
+          "warning",
+        ),
+      );
     }
 
     const selector = root.querySelector("#entry-selector");

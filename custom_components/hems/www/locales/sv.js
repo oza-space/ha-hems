@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Kunde inte ange åsidosättning för enheten.",
   "panel.override_on_success": "{group} slogs på och undantogs från automatisering i {duration}.",
   "panel.override_off_success": "{group} stängdes av och undantogs från automatisering i {duration}.",
+  "panel.default_coordinates_warning": "Home Assistants koordinater är inte inställda; standardkoordinater ({latitude}, {longitude}) baserade på din tidszon används.",
 
   // Common status & notices
   "status.automation_enabled": "Automatisering aktiverad",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Spara inställningar",
   "settings.group_location": "Plats och panellutning",
   "settings.group_battery": "Batteri",
-  "settings.latitude": "Aktuell latitud (ändra för att åsidosätta)",
-  "settings.longitude": "Aktuell longitud (ändra för att åsidosätta)",
   "settings.panel_tilt_degrees": "Panellutning från horisontalplanet (grader)",
   "settings.unit": "Enhet",
   "settings.power_unit_auto": "Auto (identifiera från sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID max debitminskning (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "PID max debitökning (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID ihållande underskott före avstängning (minuter)",
-  "settings.desc_latitude": "Platsens latitud i grader (-90 till 90). Lämna tomt för att använda Home Assistants plats.",
-  "settings.desc_longitude": "Platsens longitud i grader (-180 till 180). Lämna tomt för att använda Home Assistants plats.",
   "settings.desc_panel_tilt_degrees": "Solpanelernas lutningsvinkel (0° platt, 90° vertikal) för att beräkna solinstrålning.",
   "settings.desc_solar_peak_power_kw": "Valfri nominell toppeffekt för solcellerna (kW). Aktiverar dagsprognos.",
   "settings.desc_battery_charging_upper_percent": "Laddningsnivå (%) över vilken batteriladdning pausas för att frigöra effekt till enheter.",

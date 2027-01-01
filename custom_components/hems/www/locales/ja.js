@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "デバイスの手動オーバーライドを設定できませんでした。",
   "panel.override_on_success": "{group} をオンにし、{duration} の間自動化から除外しました。",
   "panel.override_off_success": "{group} をオフにし、{duration} の間自動化から除外しました。",
+  "panel.default_coordinates_warning": "Home Assistant の座標が設定されていないため、タイムゾーンに基づくデフォルト座標（{latitude}, {longitude}）を使用しています。",
 
   // Common status & notices
   "status.automation_enabled": "自動化を有効化",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "設定を保存",
   "settings.group_location": "位置情報とパネル傾斜角",
   "settings.group_battery": "蓄電池",
-  "settings.latitude": "現在使用中の緯度（変更して上書き）",
-  "settings.longitude": "現在使用中の経度（変更して上書き）",
   "settings.panel_tilt_degrees": "水平からのパネル傾斜角（度）",
   "settings.unit": "単位",
   "settings.power_unit_auto": "自動（センサーから検出）",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID 最大デビット減少率 (kW/分)",
   "settings.field_pid_max_increase_kw_per_minute": "PID 最大デビット増加率 (kW/分)",
   "settings.field_pid_deficit_persistence_minutes": "PID 停止までの不足継続時間（分）",
-  "settings.desc_latitude": "設置場所の緯度（-90〜90）。空欄の場合は Home Assistant の位置を使用します。",
-  "settings.desc_longitude": "設置場所の経度（-180〜180）。空欄の場合は Home Assistant の位置を使用します。",
   "settings.desc_panel_tilt_degrees": "日射量の推定に使用する太陽光パネルの傾斜角（0° 水平、90° 垂直）。",
   "settings.desc_solar_peak_power_kw": "太陽光発電設備の定格ピーク出力 (kW・任意)。日次予測を有効にします。",
   "settings.desc_battery_charging_upper_percent": "デバイスへ電力を回すため充電を一時停止する蓄電池残量 (%)。",

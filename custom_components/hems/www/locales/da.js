@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Kunne ikke angive enhedstilsidesættelse.",
   "panel.override_on_success": "{group} tændt og undtaget fra automatisering i {duration}.",
   "panel.override_off_success": "{group} slukket og undtaget fra automatisering i {duration}.",
+  "panel.default_coordinates_warning": "Home Assistant-koordinater er ikke angivet; standardkoordinater ({latitude}, {longitude}) baseret på din tidszone bruges.",
 
   // Common status & notices
   "status.automation_enabled": "Automatisering aktiveret",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Gem indstillinger",
   "settings.group_location": "Placering og panelhældning",
   "settings.group_battery": "Batteri",
-  "settings.latitude": "Nuværende breddegrad (ændr for at tilsidesætte)",
-  "settings.longitude": "Nuværende længdegrad (ændr for at tilsidesætte)",
   "settings.panel_tilt_degrees": "Panelhældning fra vandret (grader)",
   "settings.unit": "Enhed",
   "settings.power_unit_auto": "Auto (registrér fra sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID maks. debitreduktion (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "PID maks. debitforøgelse (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID vedvarende underskud før afkobling (minutter)",
-  "settings.desc_latitude": "Stedets breddegrad i grader (-90 til 90). Lad feltet være tomt for at bruge din Home Assistant-placering.",
-  "settings.desc_longitude": "Stedets længdegrad i grader (-180 til 180). Lad feltet være tomt for at bruge din Home Assistant-placering.",
   "settings.desc_panel_tilt_degrees": "Solpanelernes hældningsvinkel (0° vandret, 90° lodret) til estimering af solindstråling.",
   "settings.desc_solar_peak_power_kw": "Valgfri nominel spidseffekt for solcelleanlægget (kW). Aktiverer dagsprognose.",
   "settings.desc_battery_charging_upper_percent": "Ladetilstand (%) over hvilken batteriopladning sættes på pause for at frigøre effekt til enheder.",

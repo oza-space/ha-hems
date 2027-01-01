@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Impossible de définir la dérogation de l’appareil.",
   "panel.override_on_success": "{group} activé et exclu de l’automatisation pendant {duration}.",
   "panel.override_off_success": "{group} désactivé et exclu de l’automatisation pendant {duration}.",
+  "panel.default_coordinates_warning": "Les coordonnées de Home Assistant ne sont pas définies ; des coordonnées par défaut ({latitude}, {longitude}) basées sur votre fuseau horaire sont utilisées.",
 
   // Common status & notices
   "status.automation_enabled": "Automatisation activée",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Enregistrer les paramètres",
   "settings.group_location": "Emplacement et inclinaison des panneaux",
   "settings.group_battery": "Batterie",
-  "settings.latitude": "Latitude utilisée (modifier pour remplacer)",
-  "settings.longitude": "Longitude utilisée (modifier pour remplacer)",
   "settings.panel_tilt_degrees": "Inclinaison des panneaux par rapport à l’horizontale (degrés)",
   "settings.unit": "Unité",
   "settings.power_unit_auto": "Auto (détecter depuis le capteur)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Baisse max. du débit PID (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Hausse max. du débit PID (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "Déficit persistant PID avant délestage (minutes)",
-  "settings.desc_latitude": "Latitude du site en degrés (-90 à 90). Laissez vide pour utiliser votre emplacement Home Assistant.",
-  "settings.desc_longitude": "Longitude du site en degrés (-180 à 180). Laissez vide pour utiliser votre emplacement Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Angle d’inclinaison des panneaux solaires (0° plat, 90° vertical) utilisé pour estimer l’ensoleillement.",
   "settings.desc_solar_peak_power_kw": "Puissance crête nominale optionnelle de votre installation solaire (kW). Active la prévision quotidienne.",
   "settings.desc_battery_charging_upper_percent": "Niveau de charge (%) au-delà duquel la charge de la batterie est suspendue pour alimenter les appareils.",

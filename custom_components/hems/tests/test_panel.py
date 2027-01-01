@@ -195,17 +195,44 @@ class FakeCoordinator:
         self.variable_groups = [{"deviceId": "car", "presets": []}]
         self.latitude = 47.37
         self.longitude = 8.54
+        self.using_default_coordinates = False
+        self.device_overrides = []
+        self.enabled = True
+        self.device_states = {}
+        self.sensor_warnings = []
+        self.last_update_success = True
+        self.last_successful_update = None
+        self.data = types.SimpleNamespace(
+            enabled_profile_ids=[],
+            enabled_device_power_kw=0.0,
+        )
         self.settings = {
             "algorithm": {"debit_strategy": "weighted"},
             "panel_tilt_degrees": 30.0,
         }
+
+    def get_instant_values(self) -> dict[str, object]:
+        return {}
+
+
+class FakeConfigEntries:
+    def async_get_entry(self, entry_id: str):
+        return types.SimpleNamespace(title="HEMS")
 
 
 class FakeHass:
     def __init__(self, coordinator: FakeCoordinator | None) -> None:
         coordinators = {"entry-1": coordinator} if coordinator is not None else {}
         self.data = {DOMAIN: {"coordinators": coordinators}}
+        self.config_entries = FakeConfigEntries()
         self.executor_calls: list[tuple[object, tuple[object, ...]]] = []
+
+    def path(self, filename: str) -> str:
+        return filename
+
+    @property
+    def config(self):
+        return self
 
     async def async_add_executor_job(self, target, *args):
         # Match Home Assistant's signature: no keyword arguments accepted.
@@ -298,6 +325,26 @@ class TestWebsocketSimulateDay(unittest.TestCase):
         self.assertEqual(connection.errors[0][0], 2)
         self.assertEqual(connection.errors[0][1], "invalid_simulation")
         self.assertEqual(hass.executor_calls, [])
+
+
+class TestWebsocketGetConfigCoordinates(unittest.TestCase):
+    def test_get_config_exposes_using_default_coordinates_flag(self) -> None:
+        coordinator = FakeCoordinator()
+        coordinator.using_default_coordinates = True
+        hass = FakeHass(coordinator)
+        connection = FakeConnection()
+
+        with patch.object(panel, "check_entity_health", return_value=[]):
+            panel.websocket_get_config(hass, connection, {"id": 5, "type": panel.WS_GET_CONFIG})
+
+        self.assertEqual(connection.errors, [])
+        self.assertEqual(len(connection.results), 1)
+        entry_payload = connection.results[0][1]["entries"][0]
+        self.assertTrue(entry_payload["using_default_coordinates"])
+        self.assertEqual(
+            entry_payload["effective_coordinates"],
+            {"latitude": 47.37, "longitude": 8.54},
+        )
 
 
 if __name__ == "__main__":

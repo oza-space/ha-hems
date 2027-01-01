@@ -14,7 +14,6 @@ import {
 export function renderSettings(panel) {
   const t = (key, params) => panel._t(key, params);
   const settings = panel._settingsDraft || panel._entry.settings;
-  let coordinatesEdited = false;
   const form = document.createElement("form");
   form.className = "card settings-section";
   form.innerHTML = `
@@ -59,30 +58,6 @@ export function renderSettings(panel) {
   };
 
   const locationGroup = createSettingsGroup(t("settings.group_location"));
-  addInput(
-    "latitude",
-    t("settings.latitude"),
-    settings.latitude ?? panel._entry.effective_coordinates.latitude,
-    {
-      min: -90,
-      max: 90,
-      required: false,
-      description: t("settings.desc_latitude"),
-      container: locationGroup.fields,
-    },
-  );
-  addInput(
-    "longitude",
-    t("settings.longitude"),
-    settings.longitude ?? panel._entry.effective_coordinates.longitude,
-    {
-      min: -180,
-      max: 180,
-      required: false,
-      description: t("settings.desc_longitude"),
-      container: locationGroup.fields,
-    },
-  );
   addInput(
     "panel_tilt_degrees",
     t("settings.panel_tilt_degrees"),
@@ -201,12 +176,6 @@ export function renderSettings(panel) {
     ),
     sensor_unavailable_timeout_seconds:
       settings.sensor_unavailable_timeout_seconds ?? 300,
-    latitude: coordinatesEdited || settings.latitude != null
-      ? form.elements.namedItem("latitude").value
-      : null,
-    longitude: coordinatesEdited || settings.longitude != null
-      ? form.elements.namedItem("longitude").value
-      : null,
     panel_tilt_degrees: form.elements.namedItem("panel_tilt_degrees").value,
     sensor_entities: Object.fromEntries(
       ENTITY_FIELDS.map(([key, , , required = true]) => {
@@ -226,11 +195,6 @@ export function renderSettings(panel) {
       ),
     },
   });
-  form.addEventListener("input", (event) => {
-    if (event.target.name === "latitude" || event.target.name === "longitude") {
-      coordinatesEdited = true;
-    }
-  });
   form.addEventListener("input", () => {
     panel._settingsDraft = readForm();
   });
@@ -242,12 +206,6 @@ export function renderSettings(panel) {
       sensor_unavailable_timeout_seconds: Number(
         raw.sensor_unavailable_timeout_seconds ?? 300,
       ),
-      latitude: raw.latitude === null || raw.latitude === ""
-        ? null
-        : Number(raw.latitude),
-      longitude: raw.longitude === null || raw.longitude === ""
-        ? null
-        : Number(raw.longitude),
       panel_tilt_degrees: Number(raw.panel_tilt_degrees),
       algorithm: {
         debit_strategy: raw.algorithm.debit_strategy,

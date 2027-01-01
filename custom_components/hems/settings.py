@@ -79,8 +79,6 @@ DEFAULT_SETTINGS = {
     "enabled": True,
     "power_units": DEFAULT_POWER_UNITS,
     "sensor_unavailable_timeout_seconds": DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
-    "latitude": None,
-    "longitude": None,
     "panel_tilt_degrees": 32.0,
     "sensor_entities": DEFAULT_SENSOR_ENTITIES,
     "algorithm": asdict(AlgorithmConfig()),
@@ -129,29 +127,32 @@ def options_with_settings(
 
 
 def resolve_coordinates(
-    settings: Mapping[str, Any],
     home_latitude: float | None,
     home_longitude: float | None,
     time_zone: tzinfo,
     time_zone_id: str,
-) -> tuple[float, float]:
-    """Resolve explicit coordinates, HA location, or a coarse timezone estimate."""
-    latitude = settings["latitude"]
-    longitude = settings["longitude"]
-    if latitude is not None and longitude is not None:
-        return latitude, longitude
+) -> tuple[float, float, bool]:
+    """Resolve HA coordinates or fall back to a coarse timezone estimate.
 
+    Returns ``(latitude, longitude, used_default)`` where ``used_default`` is
+    ``True`` when Home Assistant coordinates are not set and default coordinates
+    based on the time zone are used.
+    """
     if (
         home_latitude is not None
         and home_longitude is not None
+        and not isinstance(home_latitude, bool)
+        and not isinstance(home_longitude, bool)
+        and math.isfinite(home_latitude)
+        and math.isfinite(home_longitude)
         and -90 <= home_latitude <= 90
         and -180 <= home_longitude <= 180
         and (home_latitude != 0 or home_longitude != 0)
     ):
-        return home_latitude, home_longitude
+        return float(home_latitude), float(home_longitude), False
 
     if coordinates := _timezone_representative_coordinates(time_zone_id):
-        return coordinates
+        return coordinates[0], coordinates[1], True
 
     offsets = [
         datetime(datetime.now().year, month, 15, tzinfo=time_zone).utcoffset()
@@ -165,7 +166,7 @@ def resolve_coordinates(
     if standard_offset is None:
         raise SettingsConfigurationError("Cannot estimate coordinates from timezone.")
     longitude = standard_offset.total_seconds() / 240
-    return 0.0, (longitude + 180) % 360 - 180
+    return 0.0, (longitude + 180) % 360 - 180, True
 
 
 def _timezone_representative_coordinates(
@@ -337,17 +338,6 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not 0 <= panel_tilt <= 90:
         raise SettingsConfigurationError("Panel tilt must be between 0 and 90 degrees.")
 
-    latitude = _optional_coordinate(
-        value.get("latitude", defaults["latitude"]), "Latitude", -90, 90
-    )
-    longitude = _optional_coordinate(
-        value.get("longitude", defaults["longitude"]), "Longitude", -180, 180
-    )
-    if (latitude is None) != (longitude is None):
-        raise SettingsConfigurationError(
-            "Latitude and longitude must both be set or both be blank."
-        )
-
     try:
         AlgorithmConfig(**normalized_algorithm)
     except (TypeError, ValueError) as err:
@@ -357,25 +347,10 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
         "enabled": enabled,
         "power_units": normalized_power_units,
         "sensor_unavailable_timeout_seconds": sensor_unavailable_timeout_seconds,
-        "latitude": latitude,
-        "longitude": longitude,
         "panel_tilt_degrees": panel_tilt,
         "sensor_entities": normalized_entities,
         "algorithm": normalized_algorithm,
     }
-
-
-def _optional_coordinate(
-    value: object, label: str, minimum: float, maximum: float
-) -> float | None:
-    if value is None or value == "":
-        return None
-    coordinate = _finite_number(value, label)
-    if not minimum <= coordinate <= maximum:
-        raise SettingsConfigurationError(
-            f"{label} must be between {minimum} and {maximum}."
-        )
-    return coordinate
 
 
 def _finite_number(value: object, label: str) -> float:

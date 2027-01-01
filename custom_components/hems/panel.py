@@ -149,6 +149,9 @@ def websocket_get_config(
                     "latitude": coordinator.latitude,
                     "longitude": coordinator.longitude,
                 },
+                "using_default_coordinates": bool(
+                    getattr(coordinator, "using_default_coordinates", False)
+                ),
                 "device_overrides": overrides,
                 "enabled_profile_ids": coordinator.data.enabled_profile_ids,
                 "enabled_device_power_kw": coordinator.data.enabled_device_power_kw,

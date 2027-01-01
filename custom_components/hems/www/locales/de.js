@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Die Geräte-Übersteuerung konnte nicht gesetzt werden.",
   "panel.override_on_success": "{group} wurde eingeschaltet und für {duration} von der Automatisierung ausgenommen.",
   "panel.override_off_success": "{group} wurde ausgeschaltet und für {duration} von der Automatisierung ausgenommen.",
+  "panel.default_coordinates_warning": "Home-Assistant-Koordinaten sind nicht festgelegt; es werden Standardkoordinaten ({latitude}, {longitude}) basierend auf Ihrer Zeitzone verwendet.",
 
   // Common status & notices
   "status.automation_enabled": "Automatisierung aktiviert",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Einstellungen speichern",
   "settings.group_location": "Standort und Modulneigung",
   "settings.group_battery": "Batterie",
-  "settings.latitude": "Aktuell verwendeter Breitengrad (zum Überschreiben ändern)",
-  "settings.longitude": "Aktuell verwendeter Längengrad (zum Überschreiben ändern)",
   "settings.panel_tilt_degrees": "Modulneigung zur Horizontalen (Grad)",
   "settings.unit": "Einheit",
   "settings.power_unit_auto": "Auto (vom Sensor erkennen)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Max. PID-Debit-Absenkung (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Max. PID-Debit-Erhöhung (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID-Defizitdauer vor Abschaltung (Minuten)",
-  "settings.desc_latitude": "Breitengrad des Standorts in Grad (-90 bis 90). Leer lassen, um den Home-Assistant-Standort zu verwenden.",
-  "settings.desc_longitude": "Längengrad des Standorts in Grad (-180 bis 180). Leer lassen, um den Home-Assistant-Standort zu verwenden.",
   "settings.desc_panel_tilt_degrees": "Neigungswinkel der Solarmodule zur Horizontalen (0° flach, 90° senkrecht) zur Berechnung der Sonneneinstrahlung.",
   "settings.desc_solar_peak_power_kw": "Optionale Nennspitzenleistung Ihrer Solaranlage (kW). Aktiviert die Tagesertragsprognose.",
   "settings.desc_battery_charging_upper_percent": "Batterie-Ladezustand (%), ab dem das Laden pausiert wird, um Leistung für Geräte freizugeben.",

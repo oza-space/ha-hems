@@ -5,15 +5,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.const import (
+    EVENT_CORE_CONFIG_UPDATE,
+    EVENT_HOMEASSISTANT_STOP,
+    Platform,
+)
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import HemsCoordinator
 from .device_storage import async_load_or_migrate_device_config
 from .history_store import HemsHistoryStore
 from .panel import async_register_panel, async_remove_panel
+from .settings import resolve_coordinates
 
 PLATFORMS: list[Platform] = []
 
@@ -43,6 +49,16 @@ async def async_setup_entry(
     history_store = HemsHistoryStore(hass, configEntry.entry_id)
     await history_store.async_load()
 
+    latitude, longitude, using_default_coordinates = (
+        await hass.async_add_executor_job(
+            resolve_coordinates,
+            hass.config.latitude,
+            hass.config.longitude,
+            dt_util.get_default_time_zone(),
+            hass.config.time_zone,
+        )
+    )
+
     coordinator = HemsCoordinator(
         hass,
         configEntry,
@@ -51,14 +67,24 @@ async def async_setup_entry(
         variable_groups=variable_groups,
         device_overrides=device_overrides,
         history_store=history_store,
+        coordinates=(latitude, longitude),
+        using_default_coordinates=using_default_coordinates,
     )
 
     async def _async_save_history_on_stop(_event: Event) -> None:
         await coordinator.async_shutdown()
 
+    async def _async_core_config_updated(_event: Event) -> None:
+        await coordinator.async_refresh_coordinates()
+
     configEntry.async_on_unload(
         hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, _async_save_history_on_stop
+        )
+    )
+    configEntry.async_on_unload(
+        hass.bus.async_listen(
+            EVENT_CORE_CONFIG_UPDATE, _async_core_config_updated
         )
     )
 

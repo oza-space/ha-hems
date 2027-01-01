@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Could not set the device override.",
   "panel.override_on_success": "{group} turned On and excluded from automation for {duration}.",
   "panel.override_off_success": "{group} turned Off and excluded from automation for {duration}.",
+  "panel.default_coordinates_warning": "Home Assistant coordinates are not set; default coordinates ({latitude}, {longitude}) based on your time zone are used.",
 
   // Common status & notices
   "status.automation_enabled": "Automation enabled",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Save settings",
   "settings.group_location": "Location and panel tilt",
   "settings.group_battery": "Battery",
-  "settings.latitude": "Latitude currently used (change to override)",
-  "settings.longitude": "Longitude currently used (change to override)",
   "settings.panel_tilt_degrees": "Panel tilt from horizontal (degrees)",
   "settings.unit": "Unit",
   "settings.power_unit_auto": "Auto (detect from sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID maximum debit decrease (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "PID maximum debit increase (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID persistent deficit before shedding (minutes)",
-  "settings.desc_latitude": "Site latitude in degrees (-90 to 90). Leave blank to use your Home Assistant location.",
-  "settings.desc_longitude": "Site longitude in degrees (-180 to 180). Leave blank to use your Home Assistant location.",
   "settings.desc_panel_tilt_degrees": "Solar panel tilt angle from horizontal (0° flat, 90° vertical) used to estimate sun exposure.",
   "settings.desc_solar_peak_power_kw": "Optional rated peak output of your solar array (kW). Enables daily output prediction.",
   "settings.desc_battery_charging_upper_percent": "Battery state of charge (%) above which battery charging is paused to free power for devices.",

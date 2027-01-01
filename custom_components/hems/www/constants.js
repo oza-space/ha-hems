@@ -48,10 +48,6 @@ export const ADVANCED_SETTINGS_FIELDS = new Set([
 ]);
 
 export const SETTINGS_DESCRIPTIONS = {
-  latitude:
-    "Site latitude in degrees (-90 to 90). Leave blank to use your Home Assistant location.",
-  longitude:
-    "Site longitude in degrees (-180 to 180). Leave blank to use your Home Assistant location.",
   panel_tilt_degrees:
     "Solar panel tilt angle from horizontal (0° flat, 90° vertical) used to estimate sun exposure.",
   solar_peak_power_kw:
@@ -166,6 +162,7 @@ export const PANEL_STYLES = `
   .card { background: var(--card-background-color); border-radius: 10px; padding: 18px; box-shadow: var(--ha-card-box-shadow, 0 1px 3px #0002); }
   .notice { margin: 12px 0; padding: 12px; border-radius: 6px; }
   .error { color: var(--error-color); background: var(--secondary-background-color); background: color-mix(in srgb, var(--error-color, #b3261e) 12%, transparent); }
+  .warning { color: var(--warning-color, #b26a00); background: var(--secondary-background-color); background: color-mix(in srgb, var(--warning-color, #ff9800) 14%, transparent); }
   .success { color: var(--success-color, var(--primary-color)); background: var(--secondary-background-color); background: color-mix(in srgb, var(--success-color, var(--primary-color)) 12%, transparent); }
   .muted { color: var(--secondary-text-color); }
   .status { margin-bottom: 16px; }

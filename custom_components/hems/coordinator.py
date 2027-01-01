@@ -95,6 +95,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         variable_groups: list[dict] | None = None,
         device_overrides: list[DeviceOverride] | None = None,
         history_store: HemsHistoryStore | None = None,
+        coordinates: tuple[float, float] | None = None,
+        using_default_coordinates: bool | None = None,
     ) -> None:
         """Initialize the coordinator."""
         settings = (
@@ -116,13 +118,28 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         )
 
         self.settings = settings
-        self.latitude, self.longitude = resolve_coordinates(
-            settings,
-            hass.config.latitude,
-            hass.config.longitude,
-            dt_util.get_default_time_zone(),
-            hass.config.time_zone,
-        )
+        if coordinates is not None:
+            self.latitude, self.longitude = coordinates
+            self.using_default_coordinates = bool(using_default_coordinates)
+        else:
+            self.latitude, self.longitude, default_used = resolve_coordinates(
+                hass.config.latitude,
+                hass.config.longitude,
+                dt_util.get_default_time_zone(),
+                hass.config.time_zone,
+            )
+            self.using_default_coordinates = (
+                default_used
+                if using_default_coordinates is None
+                else bool(using_default_coordinates)
+            )
+        if self.using_default_coordinates:
+            _LOGGER.warning(
+                "Home Assistant location coordinates are not set; using default coordinates (%.4f, %.4f) based on time zone %s.",
+                self.latitude,
+                self.longitude,
+                hass.config.time_zone,
+            )
         self.data = CoordinatorState(
             weighted_debit_kw=0.0,
             battery_set_for_charging=True,
@@ -383,11 +400,44 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 "enabled_device_power_kw": self.data.enabled_device_power_kw,
                 "device_states": self.device_states,
                 "sensor_warnings": list(self.sensor_warnings),
+                "effective_coordinates": {
+                    "latitude": self.latitude,
+                    "longitude": self.longitude,
+                },
+                "using_default_coordinates": self.using_default_coordinates,
                 "instant_values": self.get_instant_values(),
                 "timestamp": int(last_updated.timestamp()),
                 "last_updated": last_updated.isoformat(),
             },
         )
+
+    async def async_refresh_coordinates(self) -> None:
+        """Re-resolve coordinates asynchronously when Home Assistant config updates."""
+        latitude, longitude, using_default = await self.hass.async_add_executor_job(
+            resolve_coordinates,
+            self.hass.config.latitude,
+            self.hass.config.longitude,
+            dt_util.get_default_time_zone(),
+            self.hass.config.time_zone,
+        )
+        if (
+            latitude == self.latitude
+            and longitude == self.longitude
+            and using_default == self.using_default_coordinates
+        ):
+            return
+        self.latitude = latitude
+        self.longitude = longitude
+        self.using_default_coordinates = using_default
+        if using_default:
+            _LOGGER.warning(
+                "Home Assistant location coordinates are not set; using default coordinates (%.4f, %.4f) based on time zone %s.",
+                self.latitude,
+                self.longitude,
+                self.hass.config.time_zone,
+            )
+        self._fire_status_event(self.last_successful_update or dt_util.now())
+        await self.async_request_refresh()
 
     async def async_shutdown(self) -> None:
         """Flush history store cleanly on unload or Home Assistant stop."""

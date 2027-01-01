@@ -142,12 +142,15 @@ class TestSettingsValidation(unittest.TestCase):
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
 
-    def test_validate_settings_requires_both_coordinates_or_neither(self) -> None:
+    def test_validate_settings_ignores_legacy_coordinates(self) -> None:
         settings = default_settings()
+        self.assertNotIn("latitude", settings)
+        self.assertNotIn("longitude", settings)
         settings["latitude"] = 50.0
-        settings["longitude"] = None
-        with self.assertRaises(SettingsConfigurationError):
-            validate_settings(settings)
+        settings["longitude"] = 30.0
+        validated = validate_settings(settings)
+        self.assertNotIn("latitude", validated)
+        self.assertNotIn("longitude", validated)
 
     def test_validate_settings_strips_entity_ids_and_rejects_blank(self) -> None:
         settings = default_settings()
@@ -229,23 +232,22 @@ class TestSettingsValidation(unittest.TestCase):
 
 
 class TestResolveCoordinates(unittest.TestCase):
-    def test_prefers_explicit_settings_coordinates(self) -> None:
-        settings = default_settings()
-        settings["latitude"] = 50.45
-        settings["longitude"] = 30.52
-        coords = resolve_coordinates(settings, 40.0, 20.0, UTC, "UTC")
-        self.assertEqual(coords, (50.45, 30.52))
-
-    def test_falls_back_to_home_coordinates(self) -> None:
-        settings = default_settings()
-        coords = resolve_coordinates(settings, 48.85, 2.35, UTC, "UTC")
-        self.assertEqual(coords, (48.85, 2.35))
+    def test_uses_home_coordinates_without_default_flag(self) -> None:
+        lat, lon, used_default = resolve_coordinates(48.85, 2.35, UTC, "UTC")
+        self.assertEqual((lat, lon), (48.85, 2.35))
+        self.assertFalse(used_default)
 
     def test_ignores_zero_zero_home_coordinates_and_estimates_from_tz(self) -> None:
-        settings = default_settings()
-        lat, lon = resolve_coordinates(settings, 0.0, 0.0, UTC, "Etc/UTC")
+        lat, lon, used_default = resolve_coordinates(0.0, 0.0, UTC, "Etc/UTC")
         self.assertTrue(-90 <= lat <= 90)
         self.assertTrue(-180 <= lon <= 180)
+        self.assertTrue(used_default)
+
+    def test_missing_home_coordinates_uses_default_coordinates(self) -> None:
+        lat, lon, used_default = resolve_coordinates(None, None, UTC, "Etc/UTC")
+        self.assertTrue(-90 <= lat <= 90)
+        self.assertTrue(-180 <= lon <= 180)
+        self.assertTrue(used_default)
 
 
 if __name__ == "__main__":

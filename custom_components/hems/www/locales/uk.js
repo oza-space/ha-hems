@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Не вдалося встановити ручне перевизначення пристрою.",
   "panel.override_on_success": "{group} увімкнено та виключено з автоматизації на {duration}.",
   "panel.override_off_success": "{group} вимкнено та виключено з автоматизації на {duration}.",
+  "panel.default_coordinates_warning": "Координати Home Assistant не задані; використовуються координати за замовчуванням ({latitude}, {longitude}) на основі вашого часового поясу.",
 
   // Common status & notices
   "status.automation_enabled": "Автоматизацію увімкнено",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Зберегти налаштування",
   "settings.group_location": "Розташування та нахил панелей",
   "settings.group_battery": "Батарея",
-  "settings.latitude": "Поточна широта (змініть для перевизначення)",
-  "settings.longitude": "Поточна довгота (змініть для перевизначення)",
   "settings.panel_tilt_degrees": "Нахил панелей від горизонту (градуси)",
   "settings.unit": "Одиниця",
   "settings.power_unit_auto": "Авто (визначити з датчика)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Макс. зниження дебіту PID (кВт/хв)",
   "settings.field_pid_max_increase_kw_per_minute": "Макс. підвищення дебіту PID (кВт/хв)",
   "settings.field_pid_deficit_persistence_minutes": "Тривалість дефіциту PID перед вимкненням (хв)",
-  "settings.desc_latitude": "Широта об'єкта у градусах (-90 до 90). Залиште порожнім для використання розташування Home Assistant.",
-  "settings.desc_longitude": "Довгота об'єкта у градусах (-180 до 180). Залиште порожнім для використання розташування Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Кут нахилу сонячних панелей (0° горизонтально, 90° вертикально) для оцінки освітлення.",
   "settings.desc_solar_peak_power_kw": "Необов'язкова номінальна пікова потужність сонячної системи (кВт). Вмикає прогноз на день.",
   "settings.desc_battery_charging_upper_percent": "Рівень заряду (%), вище якого заряджання батареї призупиняється для живлення пристроїв.",

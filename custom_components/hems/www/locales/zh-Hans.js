@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "无法设置设备覆盖。",
   "panel.override_on_success": "{group} 已开启，并在 {duration} 内排除于自动化之外。",
   "panel.override_off_success": "{group} 已关闭，并在 {duration} 内排除于自动化之外。",
+  "panel.default_coordinates_warning": "尚未设置 Home Assistant 坐标；正在使用基于您时区的默认坐标（{latitude}, {longitude}）。",
 
   // Common status & notices
   "status.automation_enabled": "自动化已启用",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "保存设置",
   "settings.group_location": "位置与组件倾角",
   "settings.group_battery": "电池",
-  "settings.latitude": "当前使用的纬度（修改以覆盖）",
-  "settings.longitude": "当前使用的经度（修改以覆盖）",
   "settings.panel_tilt_degrees": "光伏板相对水平面的倾角（度）",
   "settings.unit": "单位",
   "settings.power_unit_auto": "自动（从传感器检测）",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID 最大盈余下降速率 (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "PID 最大盈余上升速率 (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID 卸载前持续缺额时间（分钟）",
-  "settings.desc_latitude": "站点纬度（-90 到 90）。留空以使用 Home Assistant 位置。",
-  "settings.desc_longitude": "站点经度（-180 到 180）。留空以使用 Home Assistant 位置。",
   "settings.desc_panel_tilt_degrees": "光伏板倾角（0° 水平，90° 垂直），用于估算日照。",
   "settings.desc_solar_peak_power_kw": "可选的光伏阵列额定峰值功率 (kW)，用于启用每日发电预测。",
   "settings.desc_battery_charging_upper_percent": "高于此电量 (%) 时暂停电池充电，为设备释放功率。",

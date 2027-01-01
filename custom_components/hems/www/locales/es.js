@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "No se pudo establecer la anulación del dispositivo.",
   "panel.override_on_success": "{group} encendido y excluido de la automatización durante {duration}.",
   "panel.override_off_success": "{group} apagado y excluido de la automatización durante {duration}.",
+  "panel.default_coordinates_warning": "Las coordenadas de Home Assistant no están configuradas; se usan coordenadas predeterminadas ({latitude}, {longitude}) basadas en tu zona horaria.",
 
   // Common status & notices
   "status.automation_enabled": "Automatización activada",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Guardar ajustes",
   "settings.group_location": "Ubicación e inclinación del panel",
   "settings.group_battery": "Batería",
-  "settings.latitude": "Latitud actual (cambiar para anular)",
-  "settings.longitude": "Longitud actual (cambiar para anular)",
   "settings.panel_tilt_degrees": "Inclinación del panel respecto a la horizontal (grados)",
   "settings.unit": "Unidad",
   "settings.power_unit_auto": "Auto (detectar del sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "Reducción máxima de débito PID (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "Aumento máximo de débito PID (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "Déficit persistente PID antes de desconectar (minutos)",
-  "settings.desc_latitude": "Latitud del sitio en grados (-90 a 90). Déjalo en blanco para usar tu ubicación de Home Assistant.",
-  "settings.desc_longitude": "Longitud del sitio en grados (-180 a 180). Déjalo en blanco para usar tu ubicación de Home Assistant.",
   "settings.desc_panel_tilt_degrees": "Ángulo de inclinación de los paneles solares (0° plano, 90° vertical) usado para estimar la exposición solar.",
   "settings.desc_solar_peak_power_kw": "Potencia pico nominal opcional de tu instalación solar (kW). Habilita la predicción diaria.",
   "settings.desc_battery_charging_upper_percent": "Nivel de carga (%) por encima del cual se pausa la carga de la batería para liberar energía a los dispositivos.",

@@ -57,6 +57,9 @@ def _install_ha_stubs() -> None:
         def __class_getitem__(cls, item):
             return cls
 
+        async def async_request_refresh(self) -> None:
+            pass
+
     ha_uc.TimestampDataUpdateCoordinator = _FakeCoordinator
 
     ha_storage = types.ModuleType("homeassistant.helpers.storage")
@@ -138,6 +141,11 @@ class FakeHass:
         self.states = FakeStates(states)
         self.bus = FakeBus()
         self.config = FakeConfig()
+        self.executor_calls: list[tuple[object, tuple[object, ...]]] = []
+
+    async def async_add_executor_job(self, target, *args):
+        self.executor_calls.append((target, args))
+        return target(*args)
 
 
 class FakeConfigEntry:
@@ -688,6 +696,76 @@ class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
         asyncio.run(coordinator._async_update_data())
         self.assertEqual(coordinator.get_instant_values()["solar_production_kw"], 4.5)
         self.assertEqual(coordinator.sensor_warnings, [])
+
+
+class TestCoordinatorCoordinates(unittest.TestCase):
+    def test_accepts_prerendered_coordinates_without_warning(self) -> None:
+        settings = _test_settings()
+        hass = FakeHass(_make_healthy_states(settings))
+        entry = FakeConfigEntry()
+        with self.assertNoLogs("hems.coordinator", level="WARNING"):
+            coordinator = HemsCoordinator(
+                hass,
+                entry,
+                settings=settings,
+                profiles=[],
+                variable_groups=[],
+                device_overrides=[],
+                coordinates=(48.85, 2.35),
+                using_default_coordinates=False,
+            )
+        self.assertEqual((coordinator.latitude, coordinator.longitude), (48.85, 2.35))
+        self.assertFalse(coordinator.using_default_coordinates)
+
+    def test_logs_warning_when_default_coordinates_are_used(self) -> None:
+        settings = _test_settings()
+        hass = FakeHass(_make_healthy_states(settings))
+        hass.config = FakeConfig()
+        hass.config.latitude = 0.0
+        hass.config.longitude = 0.0
+        entry = FakeConfigEntry()
+        with self.assertLogs("hems.coordinator", level="WARNING") as logs:
+            coordinator = HemsCoordinator(
+                hass,
+                entry,
+                settings=settings,
+                profiles=[],
+                variable_groups=[],
+                device_overrides=[],
+            )
+        self.assertTrue(coordinator.using_default_coordinates)
+        self.assertTrue(any("default coordinates" in msg for msg in logs.output))
+
+    def test_refresh_coordinates_clears_default_flag_when_ha_coordinates_set(self) -> None:
+        settings = _test_settings()
+        hass = FakeHass(_make_healthy_states(settings))
+        hass.config = FakeConfig()
+        hass.config.latitude = 0.0
+        hass.config.longitude = 0.0
+        entry = FakeConfigEntry()
+        coordinator = HemsCoordinator(
+            hass,
+            entry,
+            settings=settings,
+            profiles=[],
+            variable_groups=[],
+            device_overrides=[],
+        )
+        self.assertTrue(coordinator.using_default_coordinates)
+
+        hass.config.latitude = 48.85
+        hass.config.longitude = 2.35
+        asyncio.run(coordinator.async_refresh_coordinates())
+
+        self.assertEqual((coordinator.latitude, coordinator.longitude), (48.85, 2.35))
+        self.assertFalse(coordinator.using_default_coordinates)
+        self.assertEqual(len(hass.executor_calls), 1)
+        last_event = hass.bus.events[-1][1]
+        self.assertFalse(last_event["using_default_coordinates"])
+        self.assertEqual(
+            last_event["effective_coordinates"],
+            {"latitude": 48.85, "longitude": 2.35},
+        )
 
 
 if __name__ == "__main__":

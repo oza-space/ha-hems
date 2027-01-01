@@ -19,6 +19,7 @@ export default {
   "panel.override_error": "Kan de apparaat-override niet instellen.",
   "panel.override_on_success": "{group} ingeschakeld en uitgesloten van automatisering voor {duration}.",
   "panel.override_off_success": "{group} uitgeschakeld en uitgesloten van automatisering voor {duration}.",
+  "panel.default_coordinates_warning": "Home Assistant-coördinaten zijn niet ingesteld; standaardcoördinaten ({latitude}, {longitude}) op basis van je tijdzone worden gebruikt.",
 
   // Common status & notices
   "status.automation_enabled": "Automatisering ingeschakeld",
@@ -126,8 +127,6 @@ export default {
   "settings.save": "Instellingen opslaan",
   "settings.group_location": "Locatie en paneelhelling",
   "settings.group_battery": "Batterij",
-  "settings.latitude": "Huidige breedtegraad (wijzigen om te overschrijven)",
-  "settings.longitude": "Huidige lengtegraad (wijzigen om te overschrijven)",
   "settings.panel_tilt_degrees": "Paneelhelling t.o.v. horizontaal (graden)",
   "settings.unit": "Eenheid",
   "settings.power_unit_auto": "Auto (detecteren van sensor)",
@@ -156,8 +155,6 @@ export default {
   "settings.field_pid_max_decrease_kw_per_minute": "PID max. debit-daling (kW/min)",
   "settings.field_pid_max_increase_kw_per_minute": "PID max. debit-stijging (kW/min)",
   "settings.field_pid_deficit_persistence_minutes": "PID aanhoudend tekort vóór uitschakelen (minuten)",
-  "settings.desc_latitude": "Breedtegraad van de locatie in graden (-90 tot 90). Laat leeg om de Home Assistant-locatie te gebruiken.",
-  "settings.desc_longitude": "Lengtegraad van de locatie in graden (-180 tot 180). Laat leeg om de Home Assistant-locatie te gebruiken.",
   "settings.desc_panel_tilt_degrees": "Hellingshoek van de zonnepanelen (0° vlak, 90° verticaal) voor het schatten van de zoninstraling.",
   "settings.desc_solar_peak_power_kw": "Optioneel piekvermogen van uw zonnepanelen (kW). Schakelt dagvoorspelling in.",
   "settings.desc_battery_charging_upper_percent": "Laadniveau (%) waarboven batterijlading wordt gepauzeerd om vermogen vrij te maken voor apparaten.",
