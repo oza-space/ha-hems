@@ -6,7 +6,7 @@
 
 ### 1.1 Constants (`const.py`) & Manifest (`manifest.json`)
 
-- `DOMAIN = "hems"`, `version = "1.0.3"`, `iot_class = "local_push"`, `single_config_entry = true`, `config_flow = true`.
+- `DOMAIN = "hems"`, `version = "1.1.0"`, `iot_class = "local_push"`, `single_config_entry = true`, `config_flow = true`.
 - `dependencies`: `["http", "panel_custom", "websocket_api"]`, `requirements`: `[]`.
 - `PLATFORMS = []` (no HA entity platforms created).
 - `UPDATE_COOLDOWN_SECONDS = 10` (debouncer cooldown, `immediate=False`).
