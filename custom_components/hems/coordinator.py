@@ -43,7 +43,9 @@ from .device_config import (
 from .history_store import HemsHistoryStore
 from .settings import (
     AUTO_POWER_UNIT,
+    BATTERY_SENSOR_KEYS,
     DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS,
+    GRID_POWER_SENSOR_KEYS,
     POWER_UNIT_SCALES,
     detect_power_scale,
     detect_soc_scale,
@@ -142,7 +144,7 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             )
         self.data = CoordinatorState(
             weighted_debit_kw=0.0,
-            battery_set_for_charging=True,
+            battery_set_for_charging=self.battery_enabled,
             solar_production_time=False,
             enabled_profile_ids=[],
             enabled_device_power_kw=0.0,
@@ -246,13 +248,10 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
         self.device_overrides = valid_overrides
         self._engine = self._build_engine()
 
-    _TRACKED_SENSOR_KEYS = (
-        "import_from_grid_power",
-        "export_to_grid_power",
-        "battery_charging_power",
-        "battery_discharging_power",
-        "state_of_charge",
-    )
+    @property
+    def battery_enabled(self) -> bool:
+        """Return whether a home battery is enabled in settings."""
+        return bool(self.settings["algorithm"].get("battery_enabled", False))
 
     @callback
     def async_track_sources(self) -> None:
@@ -262,8 +261,13 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             await self.async_request_refresh()
 
         entities = self.settings["sensor_entities"]
+        tracked_keys = (
+            GRID_POWER_SENSOR_KEYS + BATTERY_SENSOR_KEYS
+            if self.battery_enabled
+            else GRID_POWER_SENSOR_KEYS
+        )
         tracked_entities = [
-            entities[key] for key in self._TRACKED_SENSOR_KEYS if entities.get(key)
+            entities[key] for key in tracked_keys if entities.get(key)
         ]
         solar_entity = entities.get("solar_production_power")
         if solar_entity:
@@ -363,18 +367,19 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 entities["export_to_grid_power"],
                 power_units["export_to_grid_power"],
             ),
-            "battery_charging_power": self.getPowerSensorValueKw(
+        }
+        if self.battery_enabled:
+            readings["battery_charging_power"] = self.getPowerSensorValueKw(
                 entities["battery_charging_power"],
                 power_units["battery_charging_power"],
-            ),
-            "battery_discharging_power": self.getPowerSensorValueKw(
+            )
+            readings["battery_discharging_power"] = self.getPowerSensorValueKw(
                 entities["battery_discharging_power"],
                 power_units["battery_discharging_power"],
-            ),
-            "state_of_charge": self.getSocSensorPercent(
+            )
+            readings["state_of_charge"] = self.getSocSensorPercent(
                 entities["state_of_charge"],
-            ),
-        }
+            )
         missing = [
             entities[key] or key for key, value in readings.items() if value is None
         ]
@@ -382,8 +387,8 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
             "solar_production_kw": self._read_optional_solar_power(),
             "import_from_grid_kw": readings["import_from_grid_power"],
             "export_to_grid_kw": readings["export_to_grid_power"],
-            "battery_charging_kw": readings["battery_charging_power"],
-            "battery_discharging_kw": readings["battery_discharging_power"],
+            "battery_charging_kw": readings.get("battery_charging_power"),
+            "battery_discharging_kw": readings.get("battery_discharging_power"),
         }
         if missing:
             return None, partial, missing
@@ -649,9 +654,17 @@ class HemsCoordinator(TimestampDataUpdateCoordinator[CoordinatorState]):
                 panel_tilt_degrees=self.settings["panel_tilt_degrees"],
                 export_to_grid_kw=readings["export_to_grid_power"],
                 import_from_grid_kw=readings["import_from_grid_power"],
-                battery_charging_kw=readings["battery_charging_power"],
-                battery_discharging_kw=readings["battery_discharging_power"],
-                battery_soc_percent=readings["state_of_charge"],
+                battery_charging_kw=(
+                    readings["battery_charging_power"] if self.battery_enabled else 0.0
+                ),
+                battery_discharging_kw=(
+                    readings["battery_discharging_power"]
+                    if self.battery_enabled
+                    else 0.0
+                ),
+                battery_soc_percent=(
+                    readings["state_of_charge"] if self.battery_enabled else 0.0
+                ),
                 previous_weighted_debit_kw=self.data.weighted_debit_kw,
                 enabled_profile_ids=tuple(self.data.enabled_profile_ids),
                 now=now,

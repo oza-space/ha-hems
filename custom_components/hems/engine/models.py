@@ -14,6 +14,7 @@ class AlgorithmConfig:
     """Tunable thresholds and smoothing parameters for solar allocation."""
 
     debit_mean_weight: float = 0.07
+    battery_enabled: bool = False
     battery_charging_upper_percent: float = 80
     battery_charging_lower_percent: float = 60
     cutOffTimeBeforeSunset: float = 2.0
@@ -90,6 +91,10 @@ class AlgorithmConfig:
                 or value <= 0
             ):
                 raise ValueError(f"{label} must be a finite positive number.")
+        if not isinstance(self.battery_enabled, bool):
+            raise ValueError("Battery enabled must be a boolean.")
+        if self.battery_enabled and self.battery_capacity_kwh is None:
+            raise ValueError("Battery capacity is required when battery is enabled.")
         if self.battery_charging_lower_percent > self.battery_charging_upper_percent:
             raise ValueError(
                 "Lower charging threshold cannot exceed the upper threshold."

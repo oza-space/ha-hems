@@ -15,12 +15,16 @@ from .engine import AlgorithmConfig
 
 
 
-POWER_SENSOR_KEYS = (
+GRID_POWER_SENSOR_KEYS = (
     "import_from_grid_power",
     "export_to_grid_power",
+)
+BATTERY_POWER_SENSOR_KEYS = (
     "battery_charging_power",
     "battery_discharging_power",
 )
+BATTERY_SENSOR_KEYS = BATTERY_POWER_SENSOR_KEYS + ("state_of_charge",)
+POWER_SENSOR_KEYS = GRID_POWER_SENSOR_KEYS + BATTERY_POWER_SENSOR_KEYS
 OPTIONAL_POWER_SENSOR_KEYS = ("solar_production_power",)
 ALL_POWER_SENSOR_KEYS = POWER_SENSOR_KEYS + OPTIONAL_POWER_SENSOR_KEYS
 POWER_UNIT_SCALES = {
@@ -69,9 +73,7 @@ DEFAULT_SENSOR_ENTITIES: dict[str, str | None] = {
     "state_of_charge": None,
     "solar_production_power": None,
 }
-REQUIRED_SENSOR_ENTITIES = tuple(
-    key for key in DEFAULT_SENSOR_ENTITIES if key not in OPTIONAL_POWER_SENSOR_KEYS
-)
+REQUIRED_SENSOR_ENTITIES = GRID_POWER_SENSOR_KEYS
 
 DEFAULT_SENSOR_UNAVAILABLE_TIMEOUT_SECONDS = 300.0
 
@@ -237,11 +239,52 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not isinstance(algorithm, Mapping):
         raise SettingsConfigurationError("Algorithm settings must be an object.")
 
-    missing_sensor_fields = set(REQUIRED_SENSOR_ENTITIES) - set(sensor_entities)
+    normalized_algorithm = defaults["algorithm"].copy()
+    valid_algorithm_keys = set(normalized_algorithm)
+    optional_algorithm_keys = {"solar_peak_power_kw", "battery_capacity_kwh"}
     missing_algorithm_fields = {
         item.name for item in fields(AlgorithmConfig)
     } - set(algorithm)
-    if not partial and (missing_sensor_fields or missing_algorithm_fields):
+    if not partial and missing_algorithm_fields:
+        raise SettingsConfigurationError("Settings are missing required fields.")
+
+    for key, number in algorithm.items():
+        if key not in valid_algorithm_keys:
+            if partial:
+                continue
+            raise SettingsConfigurationError(f"Unknown algorithm setting: {key}.")
+        if key == "battery_enabled":
+            if not isinstance(number, bool):
+                raise SettingsConfigurationError(
+                    "Algorithm setting battery_enabled must be a boolean."
+                )
+            normalized_algorithm[key] = number
+            continue
+        if key == "debit_strategy":
+            if number not in ("weighted", "pid"):
+                raise SettingsConfigurationError(
+                    "Debit strategy must be 'weighted' or 'pid'."
+                )
+            normalized_algorithm[key] = number
+            continue
+        if number is None and key in optional_algorithm_keys:
+            normalized_algorithm[key] = None
+            continue
+        normalized_algorithm[key] = _finite_number(number, f"Algorithm setting {key}")
+
+    battery_enabled = normalized_algorithm["battery_enabled"]
+    if battery_enabled and normalized_algorithm["battery_capacity_kwh"] is None:
+        raise SettingsConfigurationError(
+            "Battery capacity is required when battery is enabled."
+        )
+
+    required_sensor_entities = (
+        GRID_POWER_SENSOR_KEYS + BATTERY_SENSOR_KEYS
+        if battery_enabled
+        else GRID_POWER_SENSOR_KEYS
+    )
+    missing_sensor_fields = set(required_sensor_entities) - set(sensor_entities)
+    if not partial and missing_sensor_fields:
         raise SettingsConfigurationError("Settings are missing required fields.")
 
     normalized_entities = defaults["sensor_entities"].copy()
@@ -260,6 +303,27 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
                 )
             normalized_entities[key] = entity_id.strip()
             continue
+        if key in BATTERY_SENSOR_KEYS:
+            if battery_enabled:
+                if (
+                    entity_id is None
+                    or not isinstance(entity_id, str)
+                    or not entity_id.strip()
+                ):
+                    raise SettingsConfigurationError(
+                        f"Sensor entity {key} is required when battery is enabled."
+                    )
+                normalized_entities[key] = entity_id.strip()
+                continue
+            if entity_id is None or (isinstance(entity_id, str) and not entity_id.strip()):
+                normalized_entities[key] = None
+                continue
+            if not isinstance(entity_id, str):
+                raise SettingsConfigurationError(
+                    f"Sensor entity {key} must be an entity ID or null."
+                )
+            normalized_entities[key] = entity_id.strip()
+            continue
         if entity_id is None:
             normalized_entities[key] = None
             continue
@@ -269,25 +333,12 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
             )
         normalized_entities[key] = entity_id.strip()
 
-    normalized_algorithm = defaults["algorithm"].copy()
-    valid_algorithm_keys = set(normalized_algorithm)
-    optional_algorithm_keys = {"solar_peak_power_kw", "battery_capacity_kwh"}
-    for key, number in algorithm.items():
-        if key not in valid_algorithm_keys:
-            if partial:
-                continue
-            raise SettingsConfigurationError(f"Unknown algorithm setting: {key}.")
-        if key == "debit_strategy":
-            if number not in ("weighted", "pid"):
+    if battery_enabled:
+        for key in BATTERY_SENSOR_KEYS:
+            if not normalized_entities.get(key):
                 raise SettingsConfigurationError(
-                    "Debit strategy must be 'weighted' or 'pid'."
+                    f"Sensor entity {key} is required when battery is enabled."
                 )
-            normalized_algorithm[key] = number
-            continue
-        if number is None and key in optional_algorithm_keys:
-            normalized_algorithm[key] = None
-            continue
-        normalized_algorithm[key] = _finite_number(number, f"Algorithm setting {key}")
 
     if "power_units" in value:
         power_units = value["power_units"]
@@ -299,7 +350,10 @@ def validate_settings(value: object, *, partial: bool = False) -> dict[str, Any]
     if not isinstance(power_units, Mapping):
         raise SettingsConfigurationError("Power units must be an object.")
 
-    missing_power_unit_fields = set(POWER_SENSOR_KEYS) - set(power_units)
+    required_power_units = (
+        POWER_SENSOR_KEYS if battery_enabled else GRID_POWER_SENSOR_KEYS
+    )
+    missing_power_unit_fields = set(required_power_units) - set(power_units)
     if not partial and missing_power_unit_fields:
         raise SettingsConfigurationError("Settings are missing required fields.")
 

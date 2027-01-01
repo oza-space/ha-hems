@@ -34,9 +34,9 @@ Create separate device presets for independent appliances or power modes, and us
 
 Open **Settings** in the **Home Energy Management System** panel and configure:
 
-- Import, export, battery charge/discharge power, and battery state-of-charge sensors.
+- Import and export grid power sensors.
+- Optional **Battery installed** toggle (disabled by default). When enabled, battery charge/discharge power sensors, battery state-of-charge sensor, charging thresholds, and usable battery capacity are all required.
 - The optional solar production sensor and the unit for each power sensor.
-- The battery charging thresholds and usable battery capacity.
 - Latitude and longitude overrides, or leave them blank to use Home Assistant's location.
 - Panel tilt from horizontal and hours before sunset cutoff.
 - Solar array peak output in kW if forecast-based battery charging should be used.
@@ -46,7 +46,7 @@ Select **Save settings** after configuration.
 
 ## Simulation
 
-The **Simulator** tab can be used to test the setup without controlling real devices.
+The **Simulator** tab can be used to test the setup without controlling real devices. When **Battery installed** is disabled, the simulation models solar surplus and deficit directly against grid export/import without battery metrics; when enabled, it simulates battery charge/discharge using the configured usable battery capacity and starting state of charge.
 
 ![Full-day simulation replay](docs/simulation.png)
 

@@ -236,15 +236,29 @@ function renderTimeAxis(axisEl, windowStart, windowEnd, t) {
   }
 }
 
+const BATTERY_METRIC_KEYS = new Set([
+  "battery_charging_kw",
+  "battery_discharging_kw",
+]);
+
 function renderInstantValues(listEl, entry, t) {
   const values = entry.instant_values || {};
   const hasSolarConfigured = Boolean(
     entry.settings?.sensor_entities?.solar_production_power,
   );
+  const hasBattery = Boolean(entry.settings?.algorithm?.battery_enabled);
+  const visibleMetrics = hasBattery
+    ? INSTANT_METRICS
+    : INSTANT_METRICS.filter((metric) => !BATTERY_METRIC_KEYS.has(metric.key));
 
-  if (listEl.children.length !== INSTANT_METRICS.length) {
+  const keysMatch =
+    listEl.children.length === visibleMetrics.length &&
+    visibleMetrics.every(
+      (metric, idx) => listEl.children[idx].dataset.metricKey === metric.key,
+    );
+  if (!keysMatch) {
     listEl.replaceChildren();
-    for (const metric of INSTANT_METRICS) {
+    for (const metric of visibleMetrics) {
       const row = document.createElement("div");
       row.className = "instant-value-row";
       row.dataset.metricKey = metric.key;
@@ -256,7 +270,7 @@ function renderInstantValues(listEl, entry, t) {
     }
   }
 
-  INSTANT_METRICS.forEach((metric, idx) => {
+  visibleMetrics.forEach((metric, idx) => {
     const row = listEl.children[idx];
     const dt = row.querySelector("dt");
     dt.textContent = t(metric.labelKey);
@@ -664,7 +678,8 @@ export function renderHistoryCharts(container, history, entry, t = (k) => k) {
     return { t: s.t, v: (c ?? 0) - (x ?? 0) };
   });
 
-  container.append(
+  const hasBattery = Boolean(entry?.settings?.algorithm?.battery_enabled);
+  const charts = [
     renderProducedDebitChart(history, hasSolarConfigured, t),
     renderBipolarChart({
       title: t("priorities.chart_net_grid_title"),
@@ -678,19 +693,24 @@ export function renderHistoryCharts(container, history, entry, t = (k) => k) {
       negColor: "var(--error-color, #f44336)",
       t,
     }),
-    renderBipolarChart({
-      title: t("priorities.chart_net_battery_title"),
-      ariaLabel: t("priorities.chart_net_battery_aria"),
-      clipId: "hems-clip-net-battery",
-      history,
-      points: batteryPoints,
-      posLabel: t("priorities.chart_charging_pos"),
-      posColor: "var(--info-color, #2196f3)",
-      negLabel: t("priorities.chart_discharging_neg"),
-      negColor: "var(--warning-color, #ff9800)",
-      t,
-    }),
-  );
+  ];
+  if (hasBattery) {
+    charts.push(
+      renderBipolarChart({
+        title: t("priorities.chart_net_battery_title"),
+        ariaLabel: t("priorities.chart_net_battery_aria"),
+        clipId: "hems-clip-net-battery",
+        history,
+        points: batteryPoints,
+        posLabel: t("priorities.chart_charging_pos"),
+        posColor: "var(--info-color, #2196f3)",
+        negLabel: t("priorities.chart_discharging_neg"),
+        negColor: "var(--warning-color, #ff9800)",
+        t,
+      }),
+    );
+  }
+  container.append(...charts);
 }
 
 function getRowWarnings(entry, profile) {

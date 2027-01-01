@@ -134,6 +134,66 @@ class AllocationTests(unittest.TestCase):
 
         self.assertEqual(result.enabled_profile_ids, ("car3",))
 
+    def test_battery_disabled_by_default_ignores_low_soc_and_sunset_cutoff(
+        self,
+    ) -> None:
+        config = AlgorithmConfig(cutOffTimeBeforeSunset=24)
+        self.assertFalse(config.battery_enabled)
+        engine = HemsEngine(
+            [DeviceProfile("heater", "heater", 1.5)],
+            config=config,
+        )
+        result = engine.calculate(
+            StateInput(
+                latitude=0,
+                longitude=0,
+                panel_tilt_degrees=32,
+                export_to_grid_kw=2.0,
+                import_from_grid_kw=0.0,
+                battery_charging_kw=5.0,
+                battery_discharging_kw=3.0,
+                battery_soc_percent=0.0,
+                previous_weighted_debit_kw=2.0,
+                enabled_profile_ids=(),
+                now=datetime(2026, 3, 20, 23, tzinfo=UTC),
+            )
+        )
+        self.assertFalse(result.battery_set_for_charging)
+        self.assertEqual(result.weighted_debit_kw, 2.0)
+        self.assertEqual(result.enabled_profile_ids, ("heater",))
+
+    def test_battery_enabled_requires_capacity_and_honors_low_soc(self) -> None:
+        with self.assertRaises(ValueError):
+            AlgorithmConfig(battery_enabled=True)
+
+        engine = HemsEngine(
+            [DeviceProfile("heater", "heater", 1.5)],
+            config=AlgorithmConfig(
+                battery_enabled=True,
+                battery_capacity_kwh=10.0,
+                battery_charging_lower_percent=60,
+                battery_charging_upper_percent=80,
+                cutOffTimeBeforeSunset=0,
+            ),
+        )
+        result = engine.calculate(
+            StateInput(
+                latitude=0,
+                longitude=0,
+                panel_tilt_degrees=32,
+                export_to_grid_kw=2.0,
+                import_from_grid_kw=0.0,
+                battery_charging_kw=0.0,
+                battery_discharging_kw=0.0,
+                battery_soc_percent=50.0,
+                previous_weighted_debit_kw=2.0,
+                enabled_profile_ids=("heater",),
+                now=datetime(2026, 3, 20, 12, tzinfo=UTC),
+            )
+        )
+        self.assertTrue(result.battery_set_for_charging)
+        self.assertEqual(result.enabled_profile_ids, ())
+
 
 if __name__ == "__main__":
     unittest.main()

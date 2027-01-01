@@ -154,14 +154,89 @@ class TestSettingsValidation(unittest.TestCase):
 
     def test_validate_settings_strips_entity_ids_and_rejects_blank(self) -> None:
         settings = default_settings()
-        settings["sensor_entities"]["state_of_charge"] = "  sensor.soc  "
+        settings["sensor_entities"]["import_from_grid_power"] = "  sensor.grid_import  "
         self.assertEqual(
-            validate_settings(settings)["sensor_entities"]["state_of_charge"],
-            "sensor.soc",
+            validate_settings(settings)["sensor_entities"]["import_from_grid_power"],
+            "sensor.grid_import",
         )
-        settings["sensor_entities"]["state_of_charge"] = "   "
+        settings["sensor_entities"]["import_from_grid_power"] = "   "
         with self.assertRaises(SettingsConfigurationError):
             validate_settings(settings)
+
+    def test_battery_disabled_by_default_and_allows_missing_battery_settings(self) -> None:
+        settings = default_settings()
+        self.assertFalse(settings["algorithm"]["battery_enabled"])
+        self.assertIsNone(settings["algorithm"]["battery_capacity_kwh"])
+
+        # Omitting battery sensors and power units is valid when battery is disabled.
+        del settings["sensor_entities"]["battery_charging_power"]
+        del settings["sensor_entities"]["battery_discharging_power"]
+        del settings["sensor_entities"]["state_of_charge"]
+        del settings["power_units"]["battery_charging_power"]
+        del settings["power_units"]["battery_discharging_power"]
+        validated = validate_settings(settings, partial=False)
+        self.assertFalse(validated["algorithm"]["battery_enabled"])
+        self.assertIsNone(validated["sensor_entities"]["state_of_charge"])
+        self.assertEqual(validated["power_units"]["battery_charging_power"], "auto")
+
+        # Blank battery sensor normalizes to None while battery is disabled.
+        settings["sensor_entities"]["state_of_charge"] = "   "
+        self.assertIsNone(
+            validate_settings(settings)["sensor_entities"]["state_of_charge"]
+        )
+
+    def test_battery_enabled_requires_sensors_and_capacity(self) -> None:
+        settings = default_settings()
+        settings["algorithm"]["battery_enabled"] = True
+        settings["algorithm"]["battery_capacity_kwh"] = 10.0
+        settings["sensor_entities"].update(
+            {
+                "import_from_grid_power": "sensor.grid_in",
+                "export_to_grid_power": "sensor.grid_out",
+                "battery_charging_power": "sensor.bat_charge",
+                "battery_discharging_power": "sensor.bat_discharge",
+                "state_of_charge": "  sensor.soc  ",
+            }
+        )
+        validated = validate_settings(settings)
+        self.assertTrue(validated["algorithm"]["battery_enabled"])
+        self.assertEqual(validated["sensor_entities"]["state_of_charge"], "sensor.soc")
+        self.assertEqual(validated["algorithm"]["battery_capacity_kwh"], 10.0)
+
+        # Missing battery_capacity_kwh fails.
+        no_capacity = {
+            **settings,
+            "algorithm": {**settings["algorithm"], "battery_capacity_kwh": None},
+        }
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(no_capacity)
+
+        # Missing or blank battery sensors fail.
+        for key in (
+            "battery_charging_power",
+            "battery_discharging_power",
+            "state_of_charge",
+        ):
+            missing_sensor = {
+                **settings,
+                "sensor_entities": {**settings["sensor_entities"], key: None},
+            }
+            with self.assertRaises(SettingsConfigurationError):
+                validate_settings(missing_sensor)
+            blank_sensor = {
+                **settings,
+                "sensor_entities": {**settings["sensor_entities"], key: "   "},
+            }
+            with self.assertRaises(SettingsConfigurationError):
+                validate_settings(blank_sensor)
+
+        # Non-boolean battery_enabled fails.
+        bad_bool = {
+            **settings,
+            "algorithm": {**settings["algorithm"], "battery_enabled": "yes"},
+        }
+        with self.assertRaises(SettingsConfigurationError):
+            validate_settings(bad_bool)
 
     def test_validate_settings_algorithm_validation(self) -> None:
         settings = default_settings()

@@ -68,21 +68,21 @@ For the underlying group/preset/action schema, validation, and rename semantics,
     - `weighted`: `debit_mean_weight`.
     - `pid`: `pid_kp`, `pid_ki`, `pid_kd`, `pid_prediction_horizon_minutes`, `pid_integral_limit_kw`, `pid_max_decrease_kw_per_minute`, `pid_max_increase_kw_per_minute`, `pid_deficit_persistence_minutes`.
   - **Sensor entities** (each non-battery sensor in its own fieldset with `ha-entity-picker` restricted to `domain: "sensor"`): `import_from_grid_power`, `export_to_grid_power`, `solar_production_power` (each with unit `<select>`: `auto`, `W`, `kW`; `auto` label updates live via `_detectPowerUnit`).
-  - **Battery:** `battery_charging_power` (with unit `<select>`), `battery_discharging_power` (with unit `<select>`), `state_of_charge` (scale auto-detected), `battery_charging_upper_percent`, `battery_charging_lower_percent`, `battery_capacity_kwh` (optional).
+  - **Battery:** `algorithm.battery_enabled` checkbox (**Battery installed**, unchecked by default). When unchecked, all battery fields are hidden, disabled, and optional. When checked, `battery_charging_power` (with unit `<select>`), `battery_discharging_power` (with unit `<select>`), `state_of_charge` (scale auto-detected), `battery_charging_upper_percent`, `battery_charging_lower_percent`, and `battery_capacity_kwh` are all shown and required.
   - Moved to `advanced_settings_tab.js`: `cutOffTimeBeforeSunset`, `power_fit_tolerance_kw`.
 - Submit converts numeric fields (`null` for blank optional fields) and calls `hems/save_settings`.
 
 ## 6. Simulator Tab (`simulator_tab.js`)
 
-- Initializes `_dryRunInputs` once per `entry_id` with `extra_load_kw = 0`, `battery_soc_percent` from live HA SOC (fallback `50`), current local date, and `test_time_hours = 0`.
-- Resets day simulation results when `entry_id` or `JSON.stringify({ devices, settings })` changes.
+- Initializes `_dryRunInputs` once per `entry_id` with `extra_load_kw = 0`, `battery_soc_percent` from live HA SOC (fallback `50`) when `algorithm.battery_enabled` is `true` or `null` when disabled, current local date, and `test_time_hours = 0`.
+- Resets day simulation results when `entry_id` or `JSON.stringify({ devices, settings })` changes, and re-syncs `battery_soc_percent` via `readBatterySocPercent(panel)` on `configChanged` (and as a fallback inside `runDaySimulation`) so enabling the battery after opening Simulator never submits `null`.
 - **Two-column layout** (collapses to 1 column at `max-width: 960px`):
   - Left column: `#dry-run-devices` table (`Priority`, `Device profile`, `Group`, `Power (kW)`), power looked up from `variable_groups` presets; active rows use `.simulated-enabled-row`.
   - Right column:
-    - Full-day weather selector (`clear`, `slightly_cloudy`, `cloudy`, `partly_cloudy`) + **Simulate full day** button (`hems/simulate_day`).
+    - Full-day weather selector (`clear`, `slightly_cloudy`, `cloudy`, `partly_cloudy`) + **Simulate full day** button (`hems/simulate_day`, passing `null` for `battery_soc_percent` when battery is disabled).
     - `#day-simulation-results`: sunset cutoff text + inline SVG chart (`viewBox="0 0 900 220"`, solar production polyline in `--primary-color`, debit controller polyline in `--warning-color`, vertical cursor line `[data-role="cursor"]` in `--error-color`).
     - Replay controls: `test_time_hours` cursor scrubber slider (`0..24`, 1-minute step, disabled until simulation results exist) and **Play full-day replay / Pause** button (`DAY_SIMULATION_STEP_MS = 1000 ms` per minute sample).
-    - `#dry-run-results`: `<dl class="simulation-values">` with 10 metrics populated from the active day simulation sample.
+    - `#dry-run-results`: `<dl class="simulation-values">` with 7 metrics when battery is disabled, or 10 metrics (adding charging, discharging, and SoC) when battery is enabled.
 
 ## 7. Known Implementation Quirks (Do Not Assume Otherwise)
 

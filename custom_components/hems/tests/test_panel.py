@@ -337,6 +337,39 @@ class TestWebsocketSimulateDay(unittest.TestCase):
         self.assertEqual(connection.errors[0][1], "invalid_simulation")
         self.assertEqual(hass.executor_calls, [])
 
+    def test_simulate_day_allows_omitted_battery_soc_percent(self) -> None:
+        coordinator = FakeCoordinator()
+        hass = FakeHass(coordinator)
+        connection = FakeConnection()
+        msg = {
+            "id": 8,
+            "type": panel.WS_SIMULATE_DAY,
+            "entry_id": "entry-1",
+            "test_date": "2026-06-21",
+            "weather_profile": "clear",
+            "extra_load_kw": 0.0,
+        }
+        expected_result = {"battery_enabled": False, "samples": [], "summary": {}}
+
+        with patch.object(panel, "simulate_day", return_value=expected_result) as mock_sim:
+            asyncio.run(panel.websocket_simulate_day(hass, connection, msg))
+
+        self.assertEqual(connection.errors, [])
+        self.assertEqual(connection.results, [(8, expected_result)])
+        mock_sim.assert_called_once_with(
+            coordinator.profiles,
+            coordinator.settings["algorithm"],
+            variable_groups=coordinator.variable_groups,
+            latitude=47.37,
+            longitude=8.54,
+            panel_tilt_degrees=30.0,
+            battery_soc_percent=None,
+            extra_load_kw=0.0,
+            test_date=date(2026, 6, 21),
+            time_zone=UTC,
+            weather_profile="clear",
+        )
+
 
 class TestWebsocketGetConfigCoordinates(unittest.TestCase):
     def test_get_config_exposes_using_default_coordinates_flag(self) -> None:

@@ -14,7 +14,7 @@ Refactor the **Priorities** tab in the Home Energy Management System (`hems-pane
 2. **Chart grouping:**
    - **Produced + Debit:** Shared chart (matching the Simulator tab). When `solar_production_power` is not configured, plot Debit only.
    - **Net Grid (Import / Export):** Single chart where **negative (`-`) = importing** and **positive (`+`) = exporting**.
-   - **Net Battery (Charging / Discharging):** Single chart where **positive (`+`) = charging** and **negative (`-`) = discharging**.
+   - **Net Battery (Charging / Discharging):** Single chart where **positive (`+`) = charging** and **negative (`-`) = discharging** (shown only when battery mode is enabled).
 3. **Time window & storage:**
    - Rolling **24-hour window ending at current time (`now - 24h` → `now`)** for both the priority timeline bars and all charts.
    - Persisted directly inside HEMS via Home Assistant `.storage` JSON (survives restarts; works without HA Recorder).

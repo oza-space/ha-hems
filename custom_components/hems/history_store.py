@@ -11,7 +11,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
-from .settings import AUTO_POWER_UNIT, POWER_UNIT_SCALES, detect_power_scale
+from .settings import (
+    AUTO_POWER_UNIT,
+    BATTERY_POWER_SENSOR_KEYS,
+    POWER_UNIT_SCALES,
+    detect_power_scale,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -598,9 +603,13 @@ async def async_fetch_recorder_samples(
     """Read the last 24h of configured power sensor states from HA Recorder."""
     entities = settings.get("sensor_entities") or {}
     power_units = settings.get("power_units") or {}
+    algorithm = settings.get("algorithm") or {}
+    battery_enabled = bool(algorithm.get("battery_enabled", False))
     field_specs: list[tuple[str, str, str]] = []
     entity_ids: list[str] = []
     for setting_key, sample_key in RECORDER_POWER_FIELD_MAP:
+        if setting_key in BATTERY_POWER_SENSOR_KEYS and not battery_enabled:
+            continue
         entity_id = entities.get(setting_key)
         if not entity_id:
             continue

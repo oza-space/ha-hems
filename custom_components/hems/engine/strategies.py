@@ -39,7 +39,11 @@ class DebitStrategy(Protocol):
 def calculate_current_debit_kw(
     input_data: StateInput,
     battery_set_for_charging: bool,
+    *,
+    battery_enabled: bool = True,
 ) -> float:
+    if not battery_enabled:
+        return input_data.export_to_grid_kw - input_data.import_from_grid_kw
     battery_charging_diff = (
         input_data.battery_charging_kw
         if not battery_set_for_charging
@@ -72,7 +76,9 @@ class WeightedDebitStrategy:
         battery_set_for_charging: bool,
     ) -> float:
         current_debit_kw = calculate_current_debit_kw(
-            input_data, battery_set_for_charging
+            input_data,
+            battery_set_for_charging,
+            battery_enabled=config.battery_enabled,
         )
         previous_debit_kw = input_data.previous_weighted_debit_kw
         delta = config.debit_mean_weight * (
@@ -123,7 +129,9 @@ class PIDControllerStrategy:
         battery_set_for_charging: bool,
     ) -> float:
         current_debit_kw = calculate_current_debit_kw(
-            input_data, battery_set_for_charging
+            input_data,
+            battery_set_for_charging,
+            battery_enabled=config.battery_enabled,
         )
         self._last_current_debit_kw = current_debit_kw
         previous_debit_kw = input_data.previous_weighted_debit_kw

@@ -38,10 +38,10 @@
 - Subclasses `TimestampDataUpdateCoordinator[CoordinatorState]` with `always_update=True`.
 - Resolves `(latitude, longitude)` once at `__init__` via `resolve_coordinates(...)`.
 - Chooses actuator at `__init__`: `SimulatedActuator()` if `dry_run_mode` else `HomeAssistantActuator(hass)`.
-- Tracks state changes for `list(settings["sensor_entities"].values())` via `async_track_state_change_event`, requesting a debounced refresh on each change.
+- Tracks state changes for grid sensors (`import_from_grid_power`, `export_to_grid_power`), optional `solar_production_power` when configured, and battery sensors (`battery_charging_power`, `battery_discharging_power`, `state_of_charge`) **only when `battery_enabled` is `True`** via `async_track_state_change_event`, requesting a debounced refresh on each change.
 - **Sensor reading & degraded-sensor handling:**
-  - Missing, `"unknown"`, `"unavailable"`, or non-float states return `None` from `getSensorValue` / `getPowerSensorValueKw`.
-  - `_read_required_sensors()` reads all 5 tracked sensors (`import_from_grid_power`, `export_to_grid_power`, `battery_charging_power`, `battery_discharging_power`, `state_of_charge`) and collects any missing/invalid entity IDs.
+  - Missing, `"unknown"`, `"unavailable"`, or non-float states return `None` from `getSocSensorPercent` / `getPowerSensorValueKw`.
+  - `_read_all_sensors()` always reads `import_from_grid_power` and `export_to_grid_power` (required), optionally reads `solar_production_power` (never warns or sheds), and reads `battery_charging_power`, `battery_discharging_power`, and `state_of_charge` (required) **only when `battery_enabled` is `True`**. When battery is disabled, `battery_charging_kw` and `battery_discharging_kw` are exposed as `None` in `instant_values` and `0.0` is passed to `StateInput`.
   - While any required sensor is unavailable:
     - Records `_sensors_unavailable_since` on first failure and populates `sensor_warnings`.
     - **Transient window (`elapsed < sensor_unavailable_timeout_seconds`, default `300` s):** skips engine calculation and actuation, preserving `self.data` and PID state.
@@ -109,11 +109,12 @@ settings:
     battery_discharging_power: sensor.inverter_battery_discharging_power
     state_of_charge: sensor.inverter_state_of_charge
   algorithm:
+    battery_enabled: false         # false by default; true requires battery sensors & battery_capacity_kwh
     battery_charging_upper_percent: 80.0
     battery_charging_lower_percent: 60.0
     cutOffTimeBeforeSunset: 2.0
     solar_peak_power_kw: 14.0      # null or > 0
-    battery_capacity_kwh: 7.5      # null or > 0
+    battery_capacity_kwh: null     # null or > 0; required when battery_enabled is true
     power_fit_tolerance_kw: 0.01
     debit_controllers:
       debit_strategy: pid          # weighted | pid
@@ -164,7 +165,11 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
   - `set_device_override` prunes expired overrides and replaces any existing override for the same group.
   - `update_overrides_for_group_changes` renames or prunes overrides atomically when groups or presets change.
 - **Settings (`validate_settings`, `resolve_coordinates`):**
-  - Enforces all `AlgorithmConfig` constraints, finite non-negative `sensor_unavailable_timeout_seconds`, `panel_tilt_degrees` in `[0, 90]`, and `latitude`/`longitude` both set or both `None`.
+  - Enforces all `AlgorithmConfig` constraints (including `battery_enabled: bool` defaulting to `False`), finite non-negative `sensor_unavailable_timeout_seconds`, and `panel_tilt_degrees` in `[0, 90]`.
+  - Sensor key groups: `GRID_POWER_SENSOR_KEYS` (`import_from_grid_power`, `export_to_grid_power`), `BATTERY_POWER_SENSOR_KEYS` (`battery_charging_power`, `battery_discharging_power`), `BATTERY_SENSOR_KEYS` (`BATTERY_POWER_SENSOR_KEYS + ("state_of_charge",)`), and `OPTIONAL_POWER_SENSOR_KEYS` (`solar_production_power`).
+  - When `algorithm.battery_enabled` is `True`: requires `algorithm.battery_capacity_kwh` (non-`None`, finite `> 0`), requires all `BATTERY_SENSOR_KEYS` to be non-empty strings, and requires `BATTERY_POWER_SENSOR_KEYS` in `power_units` (when `partial=False`).
+  - When `algorithm.battery_enabled` is `False`: battery sensors, battery power units, and `battery_capacity_kwh` are optional (blank strings normalize to `None`).
+  - `async_fetch_recorder_samples` in `history_store.py` skips `BATTERY_POWER_SENSOR_KEYS` when `algorithm.battery_enabled` is `False`.
   - `resolve_coordinates` priority: explicit `(lat, lon)` in settings → HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
 
 ## 5. Actuation Layer (`actuator.py`)
@@ -186,6 +191,6 @@ Transition resolution, `HomeAssistantActuator` idempotency/per-profile error rep
 | `hems/save_settings` | `entry_id`, `settings` | Merges into `coordinator.settings`, validates, writes YAML, **reloads the config entry** (resets PID state). Returns `{}`. |
 | `hems/set_device_override` | `entry_id`, `profile_id`, `enabled`, `hours` | Validates override, writes YAML first, calls `coordinator.async_apply_manual_override(...)` under the update lock (updates overrides and syncs target group state without resetting PID state), schedules refresh. Returns `{}`. |
 | `hems/apply_device_action` | `entry_id`, `profile_id`, `enabled` | Calls `coordinator.async_apply_manual_action(...)` under the coordinator update lock (updates live state without creating an override or changing priorities; the next scheduled tick may revert it). Returns `{}`. |
-| `hems/simulate_day` | `entry_id`, `test_date`, `weather_profile`, `battery_soc_percent`, `extra_load_kw?` | Runs `simulate_day` **without** overrides. Returns `date`, `weather_profile`, `samples`, `summary`. |
+| `hems/simulate_day` | `entry_id`, `test_date`, `weather_profile`, `battery_soc_percent?`, `extra_load_kw?` | Runs `simulate_day` **without** overrides (`battery_soc_percent` optional/`null` when battery is disabled, required `0..100` when enabled). Returns `date`, `weather_profile`, `battery_enabled`, `samples`, `summary`. |
 
 Error codes returned: `entry_not_loaded`, `entry_not_found`, `invalid_format`, `invalid_config`, `invalid_override`, `profile_not_found`, `invalid_simulation`.

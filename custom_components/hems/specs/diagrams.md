@@ -34,7 +34,7 @@ flowchart TB
         PRED --> SOLAR
     end
 
-    EXT_SENS["HA Source Sensors (Grid Import/Export, Battery Power/SOC)"]
+    EXT_SENS["HA Source Sensors (Grid Import/Export, optional Solar & Battery Power/SOC)"]
     EXT_YAML["Integration YAML File"]
     EXT_DEV["HA Controlled Device Entities"]
 
@@ -104,15 +104,17 @@ flowchart TD
     OVR -->|No| SOLAR["Evaluate solar_production_time & clear-sky forecast"]
     LOCK --> SOLAR
 
-    SOLAR --> HYST["Update battery_set_for_charging hysteresis"]
+    SOLAR --> BATT{"battery_enabled?"}
+    BATT -->|No| DEBIT["Calculate debit via Weighted or PID strategy (export - import when no battery)"]
+    BATT -->|Yes| HYST["Update battery_set_for_charging hysteresis"]
     HYST --> SHORT{"Forecast < remaining battery energy * safety?"}
     SHORT -->|Yes| FORCE["Force battery_set_for_charging = True"]
-    SHORT -->|No| DEBIT["Calculate debit via Weighted or PID strategy"]
+    SHORT -->|No| DEBIT
     FORCE --> DEBIT
 
     DEBIT --> SHORT2{"battery_charge_shortfall?"}
     SHORT2 -->|Yes| SHED1["Shed at most one lowest-priority profile/mode"]
-    SHORT2 -->|No| LOW{"SOC <= threshold OR debit < 0?"}
+    SHORT2 -->|No| LOW{"battery_state_low OR debit < 0?"}
 
     LOW -->|Yes| MODE_DOWN["Step down variable-power mode or shed lowest priority"]
     MODE_DOWN -.->|"PID holds on transient deficit"| OUT

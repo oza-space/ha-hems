@@ -24,11 +24,12 @@ All numeric fields (except optional `solar_peak_power_kw` and `battery_capacity_
 | Field | Default | Constraint |
 | --- | --- | --- |
 | `debit_mean_weight` | `0.07` | `0..1` |
+| `battery_enabled` | `False` | `bool` |
 | `battery_charging_upper_percent` | `80` | `0..100`, `>= lower` |
 | `battery_charging_lower_percent` | `60` | `0..100`, `<= upper` |
 | `cutOffTimeBeforeSunset` | `2.0` | `0..24` |
 | `solar_peak_power_kw` | `None` | `None` or finite `> 0` |
-| `battery_capacity_kwh` | `None` | `None` or finite `> 0` |
+| `battery_capacity_kwh` | `None` | `None` or finite `> 0`; **required (non-`None`) when `battery_enabled=True`** |
 | `power_fit_tolerance_kw` | `0.01` | `>= 0` |
 | `debit_strategy` | `"pid"` | `"weighted"` or `"pid"` |
 | `pid_kp` | `0.07` | `>= 0` |
@@ -91,26 +92,36 @@ Other fields: `export_to_grid_kw`, `import_from_grid_kw`, `battery_charging_kw`,
   - Integrates from `input_data.now` (in UTC) to next local midnight (`date + 1 day, time.min`, converted to UTC) in 5-minute steps using the trapezoidal rule:
     - `((current_factor + next_factor) / 2) * peak_power_kw * elapsed_hours`.
   - When `next_elevation <= 0`, refines the sunset crossing with `refine_horizon_crossing(..., rising=False)` and sets `next_factor = 0.0`.
-- `HemsEngine._predict_output` skips prediction (returns `None`) unless both `config.solar_peak_power_kw` and `config.battery_capacity_kwh` are non-`None`. Rejects non-finite, `bool`, or negative predicted values.
+- `HemsEngine._predict_output` skips prediction (returns `None`) unless `config.battery_enabled` is `True` and both `config.solar_peak_power_kw` and `config.battery_capacity_kwh` are non-`None`. Rejects non-finite, `bool`, or negative predicted values.
 
 ## 4. Debit Calculation & Strategies (`engine/strategies.py`)
 
 ### 4.1 Instantaneous Debit Formula
 
 ```python
-battery_charging_diff = (
-    input_data.battery_charging_kw
-    if not battery_set_for_charging
-    else 0
-)
-battery_charging_diff = max(battery_charging_diff, 0)
-current_debit_kw = (
-    input_data.export_to_grid_kw
-    - input_data.import_from_grid_kw
-    + battery_charging_diff
-    - input_data.battery_discharging_kw
-)
+def calculate_current_debit_kw(
+    input_data: StateInput,
+    battery_set_for_charging: bool,
+    *,
+    battery_enabled: bool = True,
+) -> float:
+    if not battery_enabled:
+        return input_data.export_to_grid_kw - input_data.import_from_grid_kw
+    battery_charging_diff = (
+        input_data.battery_charging_kw
+        if not battery_set_for_charging
+        else 0
+    )
+    battery_charging_diff = max(battery_charging_diff, 0)
+    return (
+        input_data.export_to_grid_kw
+        - input_data.import_from_grid_kw
+        + battery_charging_diff
+        - input_data.battery_discharging_kw
+    )
 ```
+
+Both `WeightedDebitStrategy.calculate` and `PIDControllerStrategy.calculate` pass `battery_enabled=config.battery_enabled`.
 
 ### 4.2 `WeightedDebitStrategy` (`debit_strategy = "weighted"`)
 
@@ -143,7 +154,7 @@ current_debit_kw = (
 
 ## 5. Allocation Algorithm (`engine/engine.py`)
 
-`HemsEngine.__init__` initializes `_battery_set_for_charging = True`, indexes `_profile_by_id` and `_profiles_by_group`, and creates the strategy via `create_debit_strategy` if none is injected.
+`HemsEngine.__init__` initializes `_battery_set_for_charging = self.config.battery_enabled`, indexes `_profile_by_id` and `_profiles_by_group`, and creates the strategy via `create_debit_strategy` if none is injected.
 
 ### 5.1 Override Handling (`calculate`)
 
@@ -159,16 +170,22 @@ current_debit_kw = (
 ### 5.2 Automatic Pass (`_calculate_automatically`)
 
 1. `solar_production_time`: `is_before_sunset_cutoff(latitude, longitude, now, config.cutOffTimeBeforeSunset)`.
-2. `predicted_output_kwh`: optional clear-sky forecast.
-3. `battery_charge_shortfall`:
-   - `False` if `predicted_output_kwh is None` or `battery_capacity_kwh is None`.
-   - `required_kwh = battery_capacity_kwh * max(0.0, 100 - battery_soc_percent) / 100 * BATTERY_CHARGE_SAFETY_COEFFICIENT`.
-   - `True` when `predicted_output_kwh < required_kwh`.
-4. `battery_set_for_charging` hysteresis:
-   - Outside `solar_production_time`: always `True`.
-   - If previously `True`: stays `True` while `battery_soc_percent <= battery_charging_upper_percent`.
-   - If previously `False`: switches to `True` when `battery_soc_percent < battery_charging_lower_percent`.
-   - If `battery_charge_shortfall`: forced `True`.
+2. `predicted_output_kwh`: optional clear-sky forecast (always `None` when `not config.battery_enabled`).
+3. When `config.battery_enabled` is `False`:
+   - `battery_charge_shortfall = False`
+   - `battery_set_for_charging = False`
+   - `battery_state_low = False`
+4. When `config.battery_enabled` is `True`:
+   - `battery_charge_shortfall`:
+     - `False` if `predicted_output_kwh is None` or `battery_capacity_kwh is None`.
+     - `required_kwh = battery_capacity_kwh * max(0.0, 100 - battery_soc_percent) / 100 * BATTERY_CHARGE_SAFETY_COEFFICIENT`.
+     - `True` when `predicted_output_kwh < required_kwh`.
+   - `battery_set_for_charging` hysteresis:
+     - Outside `solar_production_time`: always `True`.
+     - If previously `True`: stays `True` while `battery_soc_percent <= battery_charging_upper_percent`.
+     - If previously `False`: switches to `True` when `battery_soc_percent < battery_charging_lower_percent`.
+     - If `battery_charge_shortfall`: forced `True`.
+   - `battery_state_low`: `battery_soc_percent <= battery_charging_lower_percent`.
 5. Compute `weighted_debit_kw = debit_strategy.calculate(input_data, config, battery_set_for_charging)`.
 6. Normalize `enabled_ids` via `_normalize_enabled_profile_ids`: drops unknown IDs and keeps at most one profile per `device_group_id` (first seen wins).
 7. If `debit_strategy.holds_on_transient_deficit`, call `debit_strategy.update_deficit_state(active_groups, config, input_data.now)`.
@@ -211,7 +228,15 @@ Constants:
 ### 6.2 `simulate_day`
 
 - Replays local midnight-to-midnight in 1-minute UTC increments.
-- Uses `peak_power_kw = config.solar_peak_power_kw or 10.0`, `battery_capacity_kwh = config.battery_capacity_kwh or 10.0`.
+- Uses `peak_power_kw = config.solar_peak_power_kw or 10.0`.
+- When `config.battery_enabled` is `True`:
+  - Requires `battery_capacity_kwh` (enforced by `AlgorithmConfig`) and a finite `battery_soc_percent` in `[0, 100]`.
+  - Updates battery SOC every minute using energy balance (`kW / 60 / capacity * 100`), clamped to `[0, 100]`.
+  - Populates `battery_soc_percent`, `battery_charging_kw`, and `battery_discharging_kw` in each sample, and `battery_charged_kwh`, `battery_discharged_kwh`, `starting_battery_soc_percent`, and `ending_battery_soc_percent` in `summary`.
+- When `config.battery_enabled` is `False`:
+  - `battery_soc_percent` is optional (`None` allowed; if provided, still validated to `[0, 100]`).
+  - Surplus flows directly to `export_to_grid_kw` and deficit directly to `import_from_grid_kw` (`battery_charging_kw = 0`, `battery_discharging_kw = 0`).
+  - Sample fields `battery_soc_percent`, `battery_charging_kw`, `battery_discharging_kw` and summary fields `battery_charged_kwh`, `battery_discharged_kwh`, `starting_battery_soc_percent`, `ending_battery_soc_percent` are set to `None`.
 - Deterministic cloud RNG seeded with `test_date.toordinal()`.
 - `_weather_multiplier` (clamped to `[0.08, 1.0]`):
   - `clear`: `1.0`
@@ -219,5 +244,4 @@ Constants:
   - `partly_cloudy`: `1.0` (`< 10.5`), `0.08 + 0.92 * r` (`10.5..13.5`), `0.5 + 0.3 * r` (`13.5..15`), `0.8` (`>= 15`)
   - `cloudy`: `0.05 + 0.55 * r^2`
 - Synthetic load bumps added to `extra_load_kw`: `+1.5 kW` for `07 <= hour < 9`, `+2.5 kW` for `17 <= hour < 21`.
-- Updates battery SOC every minute using energy balance (`kW / 60 / capacity * 100`), clamped to `[0, 100]`.
-- Returns `date`, `weather_profile`, `samples` (list of per-minute dicts), and `summary` (peak solar, imported/exported/charged/discharged kWh, start/end SOC, `profile_transitions`, `sunrise_time`, `sunset_cutoff_time`).
+- Returns `date`, `weather_profile`, `battery_enabled`, `samples` (list of per-minute dicts), and `summary` (peak solar, imported/exported/charged/discharged kWh, start/end SOC, `profile_transitions`, `sunrise_time`, `sunset_cutoff_time`).

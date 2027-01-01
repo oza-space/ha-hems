@@ -52,12 +52,14 @@ export const SETTINGS_DESCRIPTIONS = {
     "Solar panel tilt angle from horizontal (0° flat, 90° vertical) used to estimate sun exposure.",
   solar_peak_power_kw:
     "Optional rated peak output of your solar array (kW). Enables daily output prediction.",
+  battery_enabled:
+    "Enable if your system has a home battery. Requires battery power, state of charge, and capacity settings.",
   battery_charging_upper_percent:
     "Battery state of charge (%) above which battery charging is paused to free power for devices.",
   battery_charging_lower_percent:
     "Battery state of charge (%) below which battery charging is prioritized over devices.",
   battery_capacity_kwh:
-    "Optional usable battery capacity (kWh). Used with solar peak output to reserve charge.",
+    "Usable battery capacity (kWh). Required when battery is enabled; used with solar peak output to reserve charge.",
   import_from_grid_power:
     "Sensor reporting current power drawn from the grid.",
   export_to_grid_power:
@@ -136,9 +138,9 @@ export const DETECTED_POWER_UNIT_SCALES = {
 export const ENTITY_FIELDS = [
   ["import_from_grid_power", "Import from grid power", "sensor", true],
   ["export_to_grid_power", "Export to grid power", "sensor", true],
-  ["battery_charging_power", "Battery charging power", "sensor", true],
-  ["battery_discharging_power", "Battery discharging power", "sensor", true],
-  ["state_of_charge", "Battery state of charge", "sensor", true],
+  ["battery_charging_power", "Battery charging power", "sensor", false],
+  ["battery_discharging_power", "Battery discharging power", "sensor", false],
+  ["state_of_charge", "Battery state of charge", "sensor", false],
   ["solar_production_power", "Solar production power (optional)", "sensor", false],
 ];
 

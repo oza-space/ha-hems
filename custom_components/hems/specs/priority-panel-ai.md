@@ -256,6 +256,8 @@ Rendered inside a compact card on the right column (`.instant-values-list`), 1 m
 | Charging | `battery_charging_kw` | `X.XX kW` | `—` |
 | Discharging | `battery_discharging_kw` | `X.XX kW` | `—` |
 
+When `algorithm.battery_enabled` is `false`, `Charging` and `Discharging` rows are hidden from the instant values list.
+
 Values update live on every `hems_status_updated` event without full page re-render.
 
 ## 7. Rolling 24-Hour SVG Charts (Bottom Section)
@@ -284,7 +286,7 @@ Chart definitions:
    - Symmetric or data-fitted Y-axis always including `0` (min range `-1..+1 kW` when all values near zero).
    - Subtle inline labels / legend: `+ Export`, `- Import`.
 
-3. **Net Battery Power (kW) — Charging (+) / Discharging (-)**
+3. **Net Battery Power (kW) — Charging (+) / Discharging (-)** *(shown only when `algorithm.battery_enabled` is `true`)*
    - Formula per sample: `net_battery = (c ?? 0) - (x ?? 0)` (or `null` if both `c` and `x` are `null`).
    - Positive (`> 0`): charging (teal/blue/primary color).
    - Negative (`< 0`): discharging (amber/orange/error color).

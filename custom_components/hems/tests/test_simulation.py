@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 import sys
 import types
@@ -17,6 +17,7 @@ if "hems" not in sys.modules:
 from hems.simulation import (
     _weather_multiplier,
     parse_simulation_datetime,
+    simulate_day,
 )
 
 
@@ -51,6 +52,79 @@ class TestWeatherMultiplier(unittest.TestCase):
     def test_unknown_profile_raises(self) -> None:
         with self.assertRaises(ValueError):
             _weather_multiplier("foggy", 720, 0.5)
+
+
+class TestSimulateDayOptionalBattery(unittest.TestCase):
+    def test_simulate_day_without_battery(self) -> None:
+        result = simulate_day(
+            [],
+            {"battery_enabled": False},
+            latitude=48.85,
+            longitude=2.35,
+            panel_tilt_degrees=32.0,
+            battery_soc_percent=None,
+            test_date=date(2026, 6, 21),
+            time_zone=UTC,
+            weather_profile="clear",
+        )
+        self.assertFalse(result["battery_enabled"])
+        self.assertIsNone(result["summary"]["battery_charged_kwh"])
+        self.assertIsNone(result["summary"]["battery_discharged_kwh"])
+        self.assertIsNone(result["summary"]["starting_battery_soc_percent"])
+        self.assertIsNone(result["summary"]["ending_battery_soc_percent"])
+        self.assertTrue(
+            all(
+                sample["battery_soc_percent"] is None
+                and sample["battery_charging_kw"] is None
+                and sample["battery_discharging_kw"] is None
+                for sample in result["samples"]
+            )
+        )
+        self.assertGreater(result["summary"]["exported_energy_kwh"], 0.0)
+        self.assertGreater(result["summary"]["imported_energy_kwh"], 0.0)
+
+    def test_simulate_day_with_battery_charges_and_requires_capacity_and_soc(self) -> None:
+        with self.assertRaises(ValueError):
+            simulate_day(
+                [],
+                {"battery_enabled": True},
+                latitude=48.85,
+                longitude=2.35,
+                panel_tilt_degrees=32.0,
+                battery_soc_percent=50.0,
+                test_date=date(2026, 6, 21),
+                time_zone=UTC,
+                weather_profile="clear",
+            )
+        with self.assertRaises(ValueError):
+            simulate_day(
+                [],
+                {"battery_enabled": True, "battery_capacity_kwh": 10.0},
+                latitude=48.85,
+                longitude=2.35,
+                panel_tilt_degrees=32.0,
+                battery_soc_percent=None,
+                test_date=date(2026, 6, 21),
+                time_zone=UTC,
+                weather_profile="clear",
+            )
+
+        result = simulate_day(
+            [],
+            {"battery_enabled": True, "battery_capacity_kwh": 10.0},
+            latitude=48.85,
+            longitude=2.35,
+            panel_tilt_degrees=32.0,
+            battery_soc_percent=50.0,
+            test_date=date(2026, 6, 21),
+            time_zone=UTC,
+            weather_profile="clear",
+        )
+        self.assertTrue(result["battery_enabled"])
+        self.assertGreater(result["summary"]["battery_charged_kwh"], 0.0)
+        self.assertGreater(result["summary"]["battery_discharged_kwh"], 0.0)
+        self.assertEqual(result["summary"]["starting_battery_soc_percent"], 50.0)
+        self.assertIsNotNone(result["summary"]["ending_battery_soc_percent"])
 
 
 if __name__ == "__main__":

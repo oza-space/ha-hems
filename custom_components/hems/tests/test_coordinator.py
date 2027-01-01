@@ -170,14 +170,16 @@ class FakeActuator:
         }
 
 
-def _test_settings() -> dict:
+def _test_settings(*, battery_enabled: bool = True) -> dict:
     settings = default_settings()
+    settings["algorithm"]["battery_enabled"] = battery_enabled
+    settings["algorithm"]["battery_capacity_kwh"] = 10.0 if battery_enabled else None
     settings["sensor_entities"] = {
         "import_from_grid_power": "sensor.import_from_grid_power",
         "export_to_grid_power": "sensor.export_to_grid_power",
-        "battery_charging_power": "sensor.battery_charging_power",
-        "battery_discharging_power": "sensor.battery_discharging_power",
-        "state_of_charge": "sensor.state_of_charge",
+        "battery_charging_power": "sensor.battery_charging_power" if battery_enabled else None,
+        "battery_discharging_power": "sensor.battery_discharging_power" if battery_enabled else None,
+        "state_of_charge": "sensor.state_of_charge" if battery_enabled else None,
         "solar_production_power": None,
     }
     return settings
@@ -696,6 +698,58 @@ class TestCoordinatorOptionalSolarAndHistory(unittest.TestCase):
         asyncio.run(coordinator._async_update_data())
         self.assertEqual(coordinator.get_instant_values()["solar_production_kw"], 4.5)
         self.assertEqual(coordinator.sensor_warnings, [])
+
+    def test_no_battery_ignores_battery_sensors_and_passes_zero_readings(self) -> None:
+        settings = _test_settings(battery_enabled=False)
+        states = {
+            "sensor.import_from_grid_power": FakeState("0", {"unit_of_measurement": "W"}),
+            "sensor.export_to_grid_power": FakeState("2000", {"unit_of_measurement": "W"}),
+        }
+        hass = FakeHass(states)
+        entry = FakeConfigEntry()
+        coordinator = HemsCoordinator(
+            hass,
+            entry,
+            settings=settings,
+            profiles=[],
+            variable_groups=[],
+            device_overrides=[],
+        )
+        coordinator.actuator = FakeActuator()
+        captured = []
+
+        def _capture_calc(state_input):
+            captured.append(state_input)
+            return StateOutput(
+                weighted_debit_kw=2.0,
+                battery_set_for_charging=False,
+                solar_production_time=True,
+                enabled_profile_ids=(),
+            )
+
+        coordinator._engine.calculate = MagicMock(side_effect=_capture_calc)
+
+        tracked: list[str] = []
+        with patch(
+            "hems.coordinator.async_track_state_change_event",
+            side_effect=lambda _hass, entities, _cb: (tracked.extend(entities), lambda: None)[1],
+        ):
+            entry.async_on_unload = lambda _cb: None
+            coordinator.async_track_sources()
+
+        self.assertEqual(
+            tracked,
+            ["sensor.import_from_grid_power", "sensor.export_to_grid_power"],
+        )
+
+        asyncio.run(coordinator._async_update_data())
+        self.assertEqual(coordinator.sensor_warnings, [])
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].battery_charging_kw, 0.0)
+        self.assertEqual(captured[0].battery_discharging_kw, 0.0)
+        self.assertEqual(captured[0].battery_soc_percent, 0.0)
+        self.assertIsNone(coordinator.get_instant_values()["battery_charging_kw"])
+        self.assertIsNone(coordinator.get_instant_values()["battery_discharging_kw"])
 
 
 class TestCoordinatorCoordinates(unittest.TestCase):

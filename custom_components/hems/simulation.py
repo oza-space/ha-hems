@@ -72,7 +72,7 @@ def simulate_day(
     latitude: float,
     longitude: float,
     panel_tilt_degrees: float,
-    battery_soc_percent: float,
+    battery_soc_percent: float | None = None,
     extra_load_kw: float = 0.0,
     test_date: date,
     time_zone: tzinfo,
@@ -89,7 +89,18 @@ def simulate_day(
         raise ValueError(
             f"Extra load must be from 0 to {MAX_EXTRA_LOAD_KW:g} kW."
         )
-    if (
+    algorithm_config = AlgorithmConfig(**config)
+    battery_enabled = algorithm_config.battery_enabled
+    if battery_enabled:
+        if (
+            battery_soc_percent is None
+            or isinstance(battery_soc_percent, bool)
+            or not isinstance(battery_soc_percent, (int, float))
+            or not math.isfinite(battery_soc_percent)
+            or not 0 <= battery_soc_percent <= 100
+        ):
+            raise ValueError("Battery state of charge must be from 0 to 100.")
+    elif battery_soc_percent is not None and (
         isinstance(battery_soc_percent, bool)
         or not isinstance(battery_soc_percent, (int, float))
         or not math.isfinite(battery_soc_percent)
@@ -113,11 +124,12 @@ def simulate_day(
                 f"{label} must be a finite value from {lower} to {upper}."
             )
 
-    algorithm_config = AlgorithmConfig(**config)
     peak_power_kw = (
         algorithm_config.solar_peak_power_kw or DEFAULT_PV_PEAK_POWER_KW
     )
-    battery_capacity_kwh = algorithm_config.battery_capacity_kwh or 10.0
+    battery_capacity_kwh = (
+        algorithm_config.battery_capacity_kwh if battery_enabled else None
+    )
     preset_power = build_preset_power_map(variable_groups)
     domain_profiles = [
         DomainDeviceProfile(
@@ -137,7 +149,11 @@ def simulate_day(
         for override in overrides
     ]
     engine = HemsEngine(domain_profiles, domain_overrides, algorithm_config)
-    state_of_charge = float(battery_soc_percent)
+    state_of_charge = (
+        float(battery_soc_percent)
+        if battery_enabled and battery_soc_percent is not None
+        else 0.0
+    )
     enabled_profile_ids: tuple[str, ...] = ()
     weighted_debit_kw = 0.0
     samples: list[dict[str, Any]] = []
@@ -180,26 +196,30 @@ def simulate_day(
 
         if solar_production_kw >= load_kw:
             surplus_kw = solar_production_kw - load_kw
-            remaining_capacity_kw = (
-                (100 - state_of_charge)
-                * battery_capacity_kwh
-                / 100
-                * 60
-            )
-            battery_charging_kw = min(
-                surplus_kw, MAX_BATTERY_CHARGING_KW, remaining_capacity_kw
-            )
+            if battery_enabled and battery_capacity_kwh is not None:
+                remaining_capacity_kw = (
+                    (100 - state_of_charge)
+                    * battery_capacity_kwh
+                    / 100
+                    * 60
+                )
+                battery_charging_kw = min(
+                    surplus_kw, MAX_BATTERY_CHARGING_KW, remaining_capacity_kw
+                )
+            else:
+                battery_charging_kw = 0.0
             battery_discharging_kw = 0.0
             export_to_grid_kw = surplus_kw - battery_charging_kw
             import_from_grid_kw = 0.0
         else:
             deficit_kw = load_kw - solar_production_kw
-            available_energy_kw = (
-                state_of_charge * battery_capacity_kwh / 100 * 60
-            )
-            battery_discharging_kw = min(
-                deficit_kw, available_energy_kw
-            )
+            if battery_enabled and battery_capacity_kwh is not None:
+                available_energy_kw = (
+                    state_of_charge * battery_capacity_kwh / 100 * 60
+                )
+                battery_discharging_kw = min(deficit_kw, available_energy_kw)
+            else:
+                battery_discharging_kw = 0.0
             battery_charging_kw = 0.0
             import_from_grid_kw = deficit_kw - battery_discharging_kw
             export_to_grid_kw = 0.0
@@ -229,9 +249,15 @@ def simulate_day(
                 "solar_production_kw": round(solar_production_kw, 3),
                 "load_consumption_kw": round(load_kw, 3),
                 "extra_load_kw": round(additional_load_kw, 3),
-                "battery_soc_percent": round(state_of_charge, 3),
-                "battery_charging_kw": round(battery_charging_kw, 3),
-                "battery_discharging_kw": round(battery_discharging_kw, 3),
+                "battery_soc_percent": (
+                    round(state_of_charge, 3) if battery_enabled else None
+                ),
+                "battery_charging_kw": (
+                    round(battery_charging_kw, 3) if battery_enabled else None
+                ),
+                "battery_discharging_kw": (
+                    round(battery_discharging_kw, 3) if battery_enabled else None
+                ),
                 "import_from_grid_kw": round(import_from_grid_kw, 3),
                 "export_to_grid_kw": round(export_to_grid_kw, 3),
                 "weighted_debit_kw": weighted_debit_kw,
@@ -240,24 +266,26 @@ def simulate_day(
         )
         import_kwh += import_from_grid_kw / 60
         export_kwh += export_to_grid_kw / 60
-        charging_kwh += battery_charging_kw / 60
-        discharging_kwh += battery_discharging_kw / 60
-        state_of_charge = min(
-            100.0,
-            max(
-                0.0,
-                state_of_charge
-                + (battery_charging_kw - battery_discharging_kw)
-                / 60
-                / battery_capacity_kwh
-                * 100,
-            ),
-        )
+        if battery_enabled and battery_capacity_kwh is not None:
+            charging_kwh += battery_charging_kw / 60
+            discharging_kwh += battery_discharging_kw / 60
+            state_of_charge = min(
+                100.0,
+                max(
+                    0.0,
+                    state_of_charge
+                    + (battery_charging_kw - battery_discharging_kw)
+                    / 60
+                    / battery_capacity_kwh
+                    * 100,
+                ),
+            )
         current_time += timedelta(minutes=1)
 
     return {
         "date": test_date.isoformat(),
         "weather_profile": weather_profile,
+        "battery_enabled": battery_enabled,
         "samples": samples,
         "summary": {
             "peak_solar_production_kw": round(
@@ -265,10 +293,18 @@ def simulate_day(
             ),
             "imported_energy_kwh": round(import_kwh, 3),
             "exported_energy_kwh": round(export_kwh, 3),
-            "battery_charged_kwh": round(charging_kwh, 3),
-            "battery_discharged_kwh": round(discharging_kwh, 3),
-            "starting_battery_soc_percent": battery_soc_percent,
-            "ending_battery_soc_percent": round(state_of_charge, 3),
+            "battery_charged_kwh": (
+                round(charging_kwh, 3) if battery_enabled else None
+            ),
+            "battery_discharged_kwh": (
+                round(discharging_kwh, 3) if battery_enabled else None
+            ),
+            "starting_battery_soc_percent": (
+                battery_soc_percent if battery_enabled else None
+            ),
+            "ending_battery_soc_percent": (
+                round(state_of_charge, 3) if battery_enabled else None
+            ),
             "profile_transitions": profile_transitions,
             "sunrise_time": (
                 sunrise.isoformat() if sunrise is not None else None

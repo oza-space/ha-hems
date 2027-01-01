@@ -563,7 +563,9 @@ async def websocket_set_device_override(
         probatio.Required("entry_id"): str,
         probatio.Required("test_date"): str,
         probatio.Required("weather_profile"): str,
-        probatio.Required("battery_soc_percent"): probatio.Any(int, float),
+        probatio.Optional("battery_soc_percent", default=None): probatio.Any(
+            None, int, float
+        ),
         probatio.Optional("extra_load_kw", default=0.0): probatio.Any(int, float),
     }
 )
@@ -608,7 +610,7 @@ async def websocket_simulate_day(
                 latitude=coordinator.latitude,
                 longitude=coordinator.longitude,
                 panel_tilt_degrees=panel_tilt_degrees,
-                battery_soc_percent=msg["battery_soc_percent"],
+                battery_soc_percent=msg.get("battery_soc_percent"),
                 extra_load_kw=msg["extra_load_kw"],
                 test_date=simulation_day,
                 time_zone=time_zone,

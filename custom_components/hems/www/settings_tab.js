@@ -72,13 +72,35 @@ export function renderSettings(panel) {
   fields.append(locationGroup.group);
 
   const batteryGroup = createSettingsGroup(t("settings.group_battery"));
+  const batteryToggleLabel = document.createElement("label");
+  batteryToggleLabel.className = "check";
+  const batteryToggle = document.createElement("input");
+  batteryToggle.type = "checkbox";
+  batteryToggle.name = "algorithm.battery_enabled";
+  batteryToggle.checked = Boolean(settings.algorithm.battery_enabled);
+  batteryToggle.disabled = panel._loading;
+  batteryToggleLabel.append(
+    batteryToggle,
+    document.createTextNode(t("settings.battery_enabled")),
+  );
+  batteryGroup.fields.append(batteryToggleLabel);
+  const batteryToggleDesc = document.createElement("p");
+  batteryToggleDesc.className = "field-description";
+  batteryToggleDesc.textContent = t("settings.desc_battery_enabled");
+  batteryGroup.fields.append(batteryToggleDesc);
+
+  const batteryDetails = document.createElement("div");
+  batteryDetails.className = "settings-grid";
+  batteryGroup.fields.append(batteryDetails);
+
   const entityPickers = new Map();
   const powerUnitSelects = new Map();
+  const batteryAlgorithmInputs = [];
   for (const [key, labelText, domain, required = true] of ENTITY_FIELDS) {
     const localizedLabel = t(`settings.entity_${key}`) || labelText;
     const isBatteryEntity = BATTERY_ENTITY_KEYS.has(key);
     const sensorGroup = isBatteryEntity ? null : createSettingsGroup(localizedLabel);
-    const container = isBatteryEntity ? batteryGroup.fields : sensorGroup.fields;
+    const container = isBatteryEntity ? batteryDetails : sensorGroup.fields;
     const label = document.createElement("label");
     label.textContent = localizedLabel;
     const picker = document.createElement("ha-entity-picker");
@@ -155,52 +177,91 @@ export function renderSettings(panel) {
     if (isExternalAlgorithmField(key)) {
       continue;
     }
-    const container = BATTERY_FIELDS.has(key)
-      ? batteryGroup.fields
+    const isBatteryField = BATTERY_FIELDS.has(key);
+    const container = isBatteryField
+      ? batteryDetails
       : LOCATION_FIELDS.has(key)
         ? locationGroup.fields
         : fields;
-    addInput(`algorithm.${key}`, t(`settings.field_${key}`) || labelText, settings.algorithm[key], {
-      min,
-      max,
-      step,
-      required,
-      description: SETTINGS_DESCRIPTIONS[key] ? t(`settings.desc_${key}`) : undefined,
-      container,
-    });
+    const control = addInput(
+      `algorithm.${key}`,
+      t(`settings.field_${key}`) || labelText,
+      settings.algorithm[key],
+      {
+        min,
+        max,
+        step,
+        required: isBatteryField ? batteryToggle.checked : required,
+        description: SETTINGS_DESCRIPTIONS[key] ? t(`settings.desc_${key}`) : undefined,
+        container,
+      },
+    );
+    if (isBatteryField) {
+      batteryAlgorithmInputs.push(control.input);
+    }
   }
 
-  const readForm = () => ({
-    power_units: Object.fromEntries(
-      POWER_SENSOR_KEYS.map((key) => [key, powerUnitSelects.get(key).value]),
-    ),
-    sensor_unavailable_timeout_seconds:
-      settings.sensor_unavailable_timeout_seconds ?? 300,
-    panel_tilt_degrees: form.elements.namedItem("panel_tilt_degrees").value,
-    sensor_entities: Object.fromEntries(
-      ENTITY_FIELDS.map(([key, , , required = true]) => {
-        const value = entityPickers.get(key).value || "";
-        return [key, !required && !value.trim() ? null : value];
-      }),
-    ),
-    algorithm: {
-      debit_strategy: settings.algorithm.debit_strategy,
-      ...Object.fromEntries(
-        ALGORITHM_FIELDS.map(([key]) => [
-          key,
-          isExternalAlgorithmField(key)
-            ? settings.algorithm[key]
-            : form.elements.namedItem(`algorithm.${key}`).value,
-        ]),
-      ),
-    },
+  const updateBatteryFields = () => {
+    const enabled = batteryToggle.checked;
+    batteryDetails.hidden = !enabled;
+    for (const key of BATTERY_ENTITY_KEYS) {
+      const picker = entityPickers.get(key);
+      if (picker) {
+        picker.required = enabled;
+        picker.disabled = panel._loading || !enabled;
+      }
+      const unitSelect = powerUnitSelects.get(key);
+      if (unitSelect) {
+        unitSelect.disabled = panel._loading || !enabled;
+      }
+    }
+    for (const input of batteryAlgorithmInputs) {
+      input.required = enabled;
+      input.disabled = panel._loading || !enabled;
+    }
+  };
+  updateBatteryFields();
+  batteryToggle.addEventListener("change", () => {
+    updateBatteryFields();
+    panel._settingsDraft = readForm();
   });
+
+  const readForm = () => {
+    const batteryEnabled = batteryToggle.checked;
+    return {
+      power_units: Object.fromEntries(
+        POWER_SENSOR_KEYS.map((key) => [key, powerUnitSelects.get(key).value]),
+      ),
+      sensor_unavailable_timeout_seconds:
+        settings.sensor_unavailable_timeout_seconds ?? 300,
+      panel_tilt_degrees: form.elements.namedItem("panel_tilt_degrees").value,
+      sensor_entities: Object.fromEntries(
+        ENTITY_FIELDS.map(([key]) => {
+          const value = (entityPickers.get(key).value || "").trim();
+          return [key, value || null];
+        }),
+      ),
+      algorithm: {
+        debit_strategy: settings.algorithm.debit_strategy,
+        battery_enabled: batteryEnabled,
+        ...Object.fromEntries(
+          ALGORITHM_FIELDS.map(([key]) => [
+            key,
+            isExternalAlgorithmField(key)
+              ? settings.algorithm[key]
+              : form.elements.namedItem(`algorithm.${key}`).value,
+          ]),
+        ),
+      },
+    };
+  };
   form.addEventListener("input", () => {
     panel._settingsDraft = readForm();
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const raw = readForm();
+    const batteryEnabled = raw.algorithm.battery_enabled;
     const updated = {
       ...raw,
       sensor_unavailable_timeout_seconds: Number(
@@ -209,13 +270,18 @@ export function renderSettings(panel) {
       panel_tilt_degrees: Number(raw.panel_tilt_degrees),
       algorithm: {
         debit_strategy: raw.algorithm.debit_strategy,
+        battery_enabled: batteryEnabled,
         ...Object.fromEntries(
           ALGORITHM_FIELDS.map(([key, , , , , required = true]) => {
             const value = raw.algorithm[key];
             if (isExternalAlgorithmField(key)) {
               return [key, value === "" || value == null ? null : Number(value)];
             }
-            return [key, !required && value === "" ? null : Number(value)];
+            const fieldRequired = BATTERY_FIELDS.has(key) ? batteryEnabled : required;
+            if (value === "" || value == null) {
+              return [key, fieldRequired && key !== "battery_capacity_kwh" ? NaN : null];
+            }
+            return [key, Number(value)];
           }),
         ),
       },

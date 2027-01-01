@@ -17,6 +17,18 @@ export function renderDryRun(panel, content) {
   }
   if (entryChanged || configChanged) {
     panel._dryRunConfigSignature = configSignature;
+    if (!entryChanged && panel._dryRunInputs) {
+      const batteryEnabled = Boolean(
+        panel._entry.settings?.algorithm?.battery_enabled,
+      );
+      if (batteryEnabled) {
+        if (!Number.isFinite(panel._dryRunInputs.battery_soc_percent)) {
+          panel._dryRunInputs.battery_soc_percent = readBatterySocPercent(panel);
+        }
+      } else {
+        panel._dryRunInputs.battery_soc_percent = null;
+      }
+    }
     panel._daySimulationResult = null;
     panel._daySimulationError = "";
     panel._daySimulationIndex = 0;
@@ -141,8 +153,7 @@ export function renderDryRun(panel, content) {
   renderDaySimulationResults(panel);
 }
 
-export function initialDryRunInputs(panel) {
-  const now = new Date();
+function readBatterySocPercent(panel) {
   const settings = panel._entry.settings;
   const states = panel._hass.states || {};
   const socState = states[settings.sensor_entities.state_of_charge];
@@ -151,9 +162,16 @@ export function initialDryRunInputs(panel) {
     ? socState.attributes.unit_of_measurement.trim()
     : "";
   const socScale = socUnit === "%" ? 1 : (socValue > 0 && socValue <= 1 ? 100 : 1);
-  const soc = Number.isFinite(socValue)
+  return Number.isFinite(socValue)
     ? Math.min(100, Math.max(0, socValue * socScale))
     : 50;
+}
+
+export function initialDryRunInputs(panel) {
+  const now = new Date();
+  const settings = panel._entry.settings;
+  const batteryEnabled = Boolean(settings.algorithm?.battery_enabled);
+  const soc = batteryEnabled ? readBatterySocPercent(panel) : null;
   return {
     extra_load_kw: 0,
     battery_soc_percent: soc,
@@ -272,12 +290,24 @@ export async function runDaySimulation(panel, weatherProfile) {
     button.textContent = t("sim.simulating");
   }
   try {
+    const batteryEnabled = Boolean(
+      panel._entry.settings?.algorithm?.battery_enabled,
+    );
+    let batterySocPercent = null;
+    if (batteryEnabled) {
+      batterySocPercent =
+        typeof panel._dryRunInputs.battery_soc_percent === "number" &&
+        Number.isFinite(panel._dryRunInputs.battery_soc_percent)
+          ? panel._dryRunInputs.battery_soc_percent
+          : readBatterySocPercent(panel);
+      panel._dryRunInputs.battery_soc_percent = batterySocPercent;
+    }
     panel._daySimulationResult = await panel._hass.callWS({
       type: `${DOMAIN}/simulate_day`,
       entry_id: panel._entry.entry_id,
       test_date: panel._dryRunInputs.test_date,
       weather_profile: weatherProfile,
-      battery_soc_percent: panel._dryRunInputs.battery_soc_percent,
+      battery_soc_percent: batterySocPercent,
       extra_load_kw: panel._dryRunInputs.extra_load_kw,
     });
     panel._daySimulationIndex = 0;
@@ -401,21 +431,35 @@ export function updateDryRunMetrics(panel, sample) {
     return;
   }
   let values = container.querySelector(".simulation-values");
+  const batteryEnabled =
+    panel._daySimulationResult?.battery_enabled ??
+    Boolean(panel._entry.settings?.algorithm?.battery_enabled);
+  const formatMetricKw = (value) =>
+    value == null ? "—" : `${Number(value).toFixed(2)} kW`;
   const metrics = [
     [t("sim.metric_time"), new Date(sample.time).toLocaleString()],
-    [t("sim.metric_solar"), `${sample.solar_production_kw.toFixed(2)} kW`],
-    [t("sim.metric_extra_load"), `${sample.extra_load_kw.toFixed(2)} kW`],
-    [t("sim.metric_total_load"), `${sample.load_consumption_kw.toFixed(2)} kW`],
-    [t("sim.metric_grid_import"), `${sample.import_from_grid_kw.toFixed(2)} kW`],
-    [t("sim.metric_grid_export"), `${sample.export_to_grid_kw.toFixed(2)} kW`],
-    [t("sim.metric_battery_charging"), `${sample.battery_charging_kw.toFixed(2)} kW`],
-    [t("sim.metric_battery_discharging"), `${sample.battery_discharging_kw.toFixed(2)} kW`],
-    [t("sim.metric_battery_soc"), `${sample.battery_soc_percent.toFixed(1)} %`],
-    [
-      t("sim.metric_weighted_debit"),
-      `${sample.weighted_debit_kw.toFixed(2)} kW`,
-    ],
+    [t("sim.metric_solar"), formatMetricKw(sample.solar_production_kw)],
+    [t("sim.metric_extra_load"), formatMetricKw(sample.extra_load_kw)],
+    [t("sim.metric_total_load"), formatMetricKw(sample.load_consumption_kw)],
+    [t("sim.metric_grid_import"), formatMetricKw(sample.import_from_grid_kw)],
+    [t("sim.metric_grid_export"), formatMetricKw(sample.export_to_grid_kw)],
   ];
+  if (batteryEnabled) {
+    metrics.push(
+      [t("sim.metric_battery_charging"), formatMetricKw(sample.battery_charging_kw)],
+      [t("sim.metric_battery_discharging"), formatMetricKw(sample.battery_discharging_kw)],
+      [
+        t("sim.metric_battery_soc"),
+        sample.battery_soc_percent == null
+          ? "—"
+          : `${Number(sample.battery_soc_percent).toFixed(1)} %`,
+      ],
+    );
+  }
+  metrics.push([
+    t("sim.metric_weighted_debit"),
+    formatMetricKw(sample.weighted_debit_kw),
+  ]);
   if (!values || values.children.length !== metrics.length) {
     container.replaceChildren();
     values = document.createElement("dl");

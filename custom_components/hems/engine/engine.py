@@ -51,7 +51,7 @@ class HemsEngine:
             group_id: tuple(group_profiles)
             for group_id, group_profiles in profiles_by_group.items()
         }
-        self._battery_set_for_charging = True
+        self._battery_set_for_charging = self.config.battery_enabled
 
     def calculate(self, input_data: StateInput) -> StateOutput:
         """Return the next allocation state for the supplied measurements."""
@@ -123,16 +123,20 @@ class HemsEngine:
             input_data.now,
         )
         predicted_output_kwh = self._predict_output(input_data)
-        battery_charge_shortfall = self._has_battery_charge_shortfall(
-            input_data, predicted_output_kwh
-        )
-        battery_set_for_charging = self._reassure_battery_charging_state(
-            input_data,
-            solar_production_time,
-            self._battery_set_for_charging,
-        )
-        if battery_charge_shortfall:
-            battery_set_for_charging = True
+        if self.config.battery_enabled:
+            battery_charge_shortfall = self._has_battery_charge_shortfall(
+                input_data, predicted_output_kwh
+            )
+            battery_set_for_charging = self._reassure_battery_charging_state(
+                input_data,
+                solar_production_time,
+                self._battery_set_for_charging,
+            )
+            if battery_charge_shortfall:
+                battery_set_for_charging = True
+        else:
+            battery_charge_shortfall = False
+            battery_set_for_charging = False
         weighted_debit_kw = self.debit_strategy.calculate(
             input_data, self.config, battery_set_for_charging
         )
@@ -161,7 +165,7 @@ class HemsEngine:
                 predicted_output_kwh=predicted_output_kwh,
             )
 
-        battery_state_low = (
+        battery_state_low = self.config.battery_enabled and (
             input_data.battery_soc_percent
             <= self.config.battery_charging_lower_percent
         )
@@ -309,7 +313,8 @@ class HemsEngine:
 
     def _predict_output(self, input_data: StateInput) -> float | None:
         if (
-            self.config.solar_peak_power_kw is None
+            not self.config.battery_enabled
+            or self.config.solar_peak_power_kw is None
             or self.config.battery_capacity_kwh is None
         ):
             return None
