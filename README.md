@@ -37,7 +37,7 @@ Open **Settings** in the **Home Energy Management System** panel and configure:
 - Import and export grid power sensors.
 - Optional **Battery installed** toggle (disabled by default). When enabled, battery charge/discharge power sensors, battery state-of-charge sensor, charging thresholds, and usable battery capacity are all required.
 - The optional solar production sensor and the unit for each power sensor.
-- Latitude and longitude overrides, or leave them blank to use Home Assistant's location.
+- Location coordinates are resolved automatically from Home Assistant.
 - Panel tilt from horizontal and hours before sunset cutoff.
 - Solar array peak output in kW if forecast-based battery charging should be used.
 - The debit strategy and allocation thresholds.
