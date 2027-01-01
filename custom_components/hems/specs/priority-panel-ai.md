@@ -9,7 +9,7 @@
 +------------------------------------------------------------------------------+
 | [x] Automation enabled                    Last updated: 2026-12-27 13:30:12  |
 +------------------------------------------------------------------------------+
-| Notices (optional: disabled / dry-run / sensor_warnings)                     |
+| Notices (optional: disabled / sensor_warnings)                                |
 +-------------------------------------------------------+----------------------+
 | LEFT (wide, minmax(0, 1fr))                           | RIGHT (narrow, ~240) |
 | Priority Table (compact, no Priority # column)        | Instant Values       |

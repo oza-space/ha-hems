@@ -19,7 +19,7 @@ Refactor the **Priorities** tab in the Home Energy Management System (`hems-pane
    - Rolling **24-hour window ending at current time (`now - 24h` → `now`)** for both the priority timeline bars and all charts.
    - Persisted directly inside HEMS via Home Assistant `.storage` JSON (survives restarts; works without HA Recorder).
 4. **Layout:**
-   - Compact full-width status bar on top (automation toggle + last update timestamp), plus existing disabled / dry-run / sensor warning banners.
+   - Compact full-width status bar on top (automation toggle + last update timestamp), plus existing disabled / sensor warning banners.
    - **Top row (2 columns):**
      - **Left (wider):** Compact priority table with overlaid 24h timeline bars and icon action buttons, plus the **Add preset** bar directly below.
      - **Right (narrower):** Instant values stacked 1-by-1 in a single column.

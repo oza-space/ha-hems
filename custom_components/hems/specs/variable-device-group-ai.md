@@ -112,11 +112,6 @@ Parses `previous_enabled_profile_ids` and `enabled_profile_ids` via `parse_group
 - Calls `hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=False)`; exceptions are caught and logged via `_LOGGER.exception`, continuing with remaining actions and recording the error message on affected profiles (`enabled_set | prev_set`) in that group.
 - Returns `{profile_id: {"enabled": bool, "simulated": False, "applied": bool, ...}}` (no group-level keys; adds `"error": str` when `applied` is `False`).
 
-### 5.3 `SimulatedActuator`
-
-- Records intended actions into `self.actions` without calling HA services.
-- Returns `{profile_id: {"enabled": bool, "simulated": True, "applied": True}}` (no group-level keys, matching `HomeAssistantActuator`).
-
 ## 6. UI Defaults & Known Divergences
 
 - **New device creation (`devices_tab.js`):** Entity picker is optional (`allowCustomEntity = true`). Creates `presets[0]` (`"off"`) and `presets[1]` (`"on"`, `max_power_kw: 1`). If entity is chosen, uses `<domain>.turn_off` / `<domain>.turn_on` (fallback `homeassistant.turn_off` / `turn_on`); else `actions: []`.

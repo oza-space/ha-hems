@@ -24,11 +24,13 @@
 
 - `async_setup_entry`:
   1. Calls `async_load_or_migrate_device_config(hass, configEntry)` -> `(settings, devices, variable_groups, device_overrides, _warnings)`.
-  2. Instantiates `HemsCoordinator(hass, configEntry, settings=..., profiles=..., variable_groups=..., device_overrides=...)`.
-  3. Calls `await coordinator.async_config_entry_first_refresh()` then `coordinator.async_track_sources()`.
-  4. Stores `HemsRuntimeData(coordinator)` on `configEntry.runtime_data` and registers `_async_update_listener`.
-  5. Registers coordinator in `hass.data["hems"]["coordinators"][entry_id]`.
-  6. Calls `await async_register_panel(hass)`.
+  2. Resolves `(latitude, longitude, using_default_coordinates)` in the executor via `hass.async_add_executor_job(resolve_coordinates, ...)`.
+  3. Instantiates `HemsCoordinator(hass, configEntry, settings=..., profiles=..., variable_groups=..., device_overrides=..., coordinates=..., using_default_coordinates=...)`.
+  4. Listens for `EVENT_CORE_CONFIG_UPDATE` to call `coordinator.async_refresh_coordinates()`.
+  5. Calls `await coordinator.async_config_entry_first_refresh()` then `coordinator.async_track_sources()`.
+  6. Stores `HemsRuntimeData(coordinator)` on `configEntry.runtime_data` and registers `_async_update_listener`.
+  7. Registers coordinator in `hass.data["hems"]["coordinators"][entry_id]`.
+  8. Calls `await async_register_panel(hass)`.
 - `_async_update_listener`: reloads the config entry under `reloading = True`.
 - `async_unload_entry`: shuts down coordinator and removes it from `hass.data["hems"]["coordinators"]`.
 - `async_remove_entry`: removes the sidebar panel when no coordinators remain loaded.
@@ -36,8 +38,8 @@
 ## 2. Coordinator & Sensor Ingestion (`coordinator.py`)
 
 - Subclasses `TimestampDataUpdateCoordinator[CoordinatorState]` with `always_update=True`.
-- Resolves `(latitude, longitude)` once at `__init__` via `resolve_coordinates(...)`.
-- Chooses actuator at `__init__`: `SimulatedActuator()` if `dry_run_mode` else `HomeAssistantActuator(hass)`.
+- Receives pre-resolved `coordinates` (`latitude`, `longitude`) and `using_default_coordinates` from `async_setup_entry`, and updates them asynchronously via `async_refresh_coordinates()`.
+- Uses `HomeAssistantActuator(hass)` for actuation.
 - Tracks state changes for grid sensors (`import_from_grid_power`, `export_to_grid_power`), optional `solar_production_power` when configured, and battery sensors (`battery_charging_power`, `battery_discharging_power`, `state_of_charge`) **only when `battery_enabled` is `True`** via `async_track_state_change_event`, requesting a debounced refresh on each change.
 - **Sensor reading & degraded-sensor handling:**
   - Missing, `"unknown"`, `"unavailable"`, or non-float states return `None` from `getSocSensorPercent` / `getPowerSensorValueKw`.
@@ -52,14 +54,14 @@
     - `"auto"` → looks up `sensor.attributes["unit_of_measurement"]` in `_DETECTED_POWER_UNIT_SCALES` (`mW: 1e-6`, `W/w: 1e-3`, `kW/kw/KW: 1.0`, `MW: 1000.0`). Unrecognized unit logs one warning per `(entity_id, unit)` and assumes `W` (`0.001`).
   - `state_of_charge` uses `getSocSensorPercent(entity_id)`, which auto-detects the scale via `detect_soc_scale(unit_of_measurement, value)` (`%` → `1.0`; unitless `0 < value <= 1.0` → `100.0`; otherwise `1.0`).
 - **Startup state reconciliation (`actuator.py` + `coordinator.py`):**
-  - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`, skipped in `dry_run_mode`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
+  - On enabled `_async_update_data()` ticks where required sensors are healthy (or right before shedding all devices after a persistent outage timeout; tracked per group via `_pending_reconcile_group_ids`), `reconcile_group_states(hass, profiles, variable_groups, group_ids=...)` inspects live HA entity states using `action_matches_state(hass, action_def)` (the same matching helper reused by `HomeAssistantActuator._execute_device_action`, including `climate.turn_on` matching any non-`off` known state).
   - For each group, configured non-off presets (`presets[1:]`) whose actions all match live HA state are candidates. The single most specific match (highest action count) is restored into `enabled_profile_ids` and `enabled_device_power_kw`; exact ties log a warning and are skipped. Groups whose preset entities are still `unknown`/`unavailable` remain pending and are retried on subsequent ticks.
 - **Disabled behavior (`not self.enabled`):** Skips sensor reads, engine calculation, and actuation; still updates `last_successful_update` and fires `hems_status_updated` with existing state.
 - **Live update & concurrency control:**
   - `self._update_lock = asyncio.Lock()` serializes `_async_update_data()`, `async_apply_manual_override(...)`, and `async_apply_manual_action(...)` so scheduled/sensor refreshes and manual commands never interleave actuator calls.
   - `update_overrides(overrides)`: replaces `self._engine.overrides` in-place (preserves engine & PID state).
   - `update_profiles(profiles, variable_groups=None, device_overrides=None)`: rebuilds `self._engine` and refreshes the cached `self._preset_power` map (resets engine & PID state).
-  - `_apply_group_action_unlocked(profile_id, enabled)`: actuates only the target device group (with fallback `previous_enabled_profile_ids = [profile_id]` on manual OFF so `off` actions still run if the group was inactive), merges returned states into `self.device_states` (preventing `SimulatedActuator` from wiping unrelated groups), updates `enabled_profile_ids` and recomputes `enabled_device_power_kw` via `_sum_enabled_power(...)`, and emits `hems_status_updated` using `self.last_successful_update or dt_util.now()`.
+  - `_apply_group_action_unlocked(profile_id, enabled)`: actuates only the target device group (with fallback `previous_enabled_profile_ids = [profile_id]` on manual OFF so `off` actions still run if the group was inactive), merges returned states into `self.device_states`, updates `enabled_profile_ids` and recomputes `enabled_device_power_kw` via `_sum_enabled_power(...)`, and emits `hems_status_updated` using `self.last_successful_update or dt_util.now()`.
   - `async_apply_manual_override(profile_id, enabled, overrides)`: validates `profile_id` before mutating overrides, updates overrides, and calls `_apply_group_action_unlocked(...)` under `_update_lock`.
   - `async_apply_manual_action(profile_id, enabled)`: calls `_apply_group_action_unlocked(...)` under `_update_lock`.
 - **Event payload (`hems_status_updated`):**
@@ -69,7 +71,6 @@
     "enabled": true,
     "enabled_profile_ids": ["..."],
     "enabled_device_power_kw": 0.0,
-    "dry_run_mode": false,
     "device_states": {},
     "sensor_warnings": [],
     "last_updated": "ISO-8601"
@@ -98,9 +99,6 @@ settings:
     battery_charging_power: auto
     battery_discharging_power: auto
   sensor_unavailable_timeout_seconds: 300.0
-  dry_run_mode: false
-  latitude: 55.6761                # null or float (-90..90) — Copenhagen default
-  longitude: 12.5683               # null or float (-180..180) — Copenhagen default
   panel_tilt_degrees: 32.0
   sensor_entities:
     import_from_grid_power: sensor.inverter_import_from_grid_power
@@ -170,11 +168,11 @@ Non-fatal warning codes for `group`, `preset`, `action`, and `device` scopes are
   - When `algorithm.battery_enabled` is `True`: requires `algorithm.battery_capacity_kwh` (non-`None`, finite `> 0`), requires all `BATTERY_SENSOR_KEYS` to be non-empty strings, and requires `BATTERY_POWER_SENSOR_KEYS` in `power_units` (when `partial=False`).
   - When `algorithm.battery_enabled` is `False`: battery sensors, battery power units, and `battery_capacity_kwh` are optional (blank strings normalize to `None`).
   - `async_fetch_recorder_samples` in `history_store.py` skips `BATTERY_POWER_SENSOR_KEYS` when `algorithm.battery_enabled` is `False`.
-  - `resolve_coordinates` priority: explicit `(lat, lon)` in settings → HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
+  - `resolve_coordinates` priority: HA `(hass.config.latitude, hass.config.longitude)` if valid and not `(0, 0)` → zoneinfo `zone.tab` / `zone1970.tab` lookup by `time_zone_id` → `(0.0, standard_offset_lon)`.
 
 ## 5. Actuation Layer (`actuator.py`)
 
-Transition resolution, `HomeAssistantActuator` idempotency/per-profile error reporting, and the uniform `profile_id`-only return contract shared by both `HomeAssistantActuator` and `SimulatedActuator` are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy). `action_matches_state(hass, action_def)` is shared between idempotent service skipping and `reconcile_enabled_profile_ids(...)` on startup.
+Transition resolution, `HomeAssistantActuator` idempotency/per-profile error reporting, and the `profile_id`-only return contract are defined in [variable-device-group-ai.md](./variable-device-group-ai.md#5-actuation-transition--idempotency-rules-actuatorpy). `action_matches_state(hass, action_def)` is shared between idempotent service skipping and `reconcile_enabled_profile_ids(...)` on startup.
 
 ## 6. Panel Registration & WebSocket API (`panel.py`)
 
@@ -184,7 +182,7 @@ Transition resolution, `HomeAssistantActuator` idempotency/per-profile error rep
 
 | Command Type | Key Request Fields | Behavior & Response |
 | --- | --- | --- |
-| `hems/get_config` | — | Returns `{"entries": [...]}` with `entry_id`, `title`, `devices`, `variable_groups`, `entity_warnings`, `sensor_warnings`, `devices_yaml_path`, `settings`, `effective_coordinates`, `device_overrides`, `enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `available`, `last_updated`. |
+| `hems/get_config` | — | Returns `{"entries": [...]}` with `entry_id`, `title`, `devices`, `variable_groups`, `entity_warnings`, `sensor_warnings`, `devices_yaml_path`, `settings`, `effective_coordinates`, `using_default_coordinates`, `device_overrides`, `enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `device_states`, `available`, `last_updated`. |
 | `hems/refresh_status` | `entry_id` | Schedules `coordinator.async_request_refresh()`. Returns `{}`. |
 | `hems/save_devices` | `entry_id`, `devices` | Strict validates profiles & group refs (warns on unknown, rejects `off`), writes YAML, calls `coordinator.update_profiles(profiles)`, schedules refresh. Returns `{}`. |
 | `hems/save_variable_groups` | `entry_id`, `variable_groups` | Strict validates groups, handles group renames/deletions and removed presets (see [variable-device-group-ai.md](./variable-device-group-ai.md#3-rename--delete-semantics-panelpy)), writes YAML, calls `coordinator.update_profiles(profiles, groups)`, schedules refresh. Returns `{"entity_warnings": ..., "devices": ...}`. |

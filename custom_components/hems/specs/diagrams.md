@@ -18,7 +18,7 @@ flowchart TB
         STORE["device_storage.py (YAML Persistence & Health)"]
         SIM["simulation.py (Day Replay Simulator)"]
         CFG["device_config.py & settings.py"]
-        ACT["actuator.py (HomeAssistantActuator / SimulatedActuator)"]
+        ACT["actuator.py (HomeAssistantActuator)"]
     end
 
     subgraph ENGINE["Standalone Domain Engine (engine/)"]
@@ -86,11 +86,7 @@ sequenceDiagram
         D-->>E: debit_kw
         E-->>C: StateOutput (debit, enabled_profile_ids, charging_mode)
         C->>ACT: apply(profiles, enabled_ids, previous_ids, variable_groups)
-        alt Live mode
-            ACT->>DEV: Call HA services (idempotent)
-        else Dry run mode
-            ACT->>ACT: Record actions in memory
-        end
+        ACT->>DEV: Call HA services (idempotent)
         C-->>UI: Fire STATUS_UPDATE_EVENT (empty sensor_warnings)
     end
 ```

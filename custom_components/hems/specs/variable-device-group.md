@@ -19,7 +19,6 @@ Defines the unified **Variable Device Group** model used to configure both simpl
 - **Turning ON or switching presets** — Executes only the new active preset's actions in order.
 - **Turning OFF** — Executes `presets[0]` (`"off"`) actions in order.
 - **Idempotency & errors** — Skips redundant calls for common services when the entity state already matches; logs and isolates failed calls so other actions continue.
-- **Dry-run** — Records intended actions in memory without calling Home Assistant services.
 
 ## Persistence & Resilience
 

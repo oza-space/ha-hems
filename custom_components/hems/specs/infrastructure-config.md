@@ -16,7 +16,7 @@ All main configuration lives in a single YAML file in the Home Assistant config 
 
 It contains:
 - **Version** — Schema version (`1`).
-- **Settings** — Automation enabled flag, dry-run mode, sensor entity mappings and power units, sensor unavailable timeout before shedding all devices, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
+- **Settings** — Automation enabled flag, sensor entity mappings and power units, sensor unavailable timeout before shedding all devices, location/panel tilt, and algorithm parameters (with debit controllers grouped under `weighted` and `pid`).
 - **Devices** — Reusable **Variable Device Groups** and ordered **Priorities** (see [variable-device-group.md](./variable-device-group.md)).
 - **Device Overrides** — Active time-limited manual overrides (`device_overrides`), kept consistent when groups or presets are renamed or deleted.
 
@@ -28,10 +28,9 @@ If `hems_config.yaml` does not yet exist on startup, HEMS migrates any legacy `c
 2. On each refresh, read live grid power sensors (converting `W`/`kW` or auto-detected units to `kW`), plus battery power and SOC sensors when battery mode is enabled (default: disabled), pass them directly to the `HemsEngine`, and hand the resulting enabled profile IDs to the actuator.
 3. Broadcast a `hems_status_updated` event on the Home Assistant event bus.
 
-## Actuation & Dry-Run Mode
+## Actuation
 
-- **Live mode (`HomeAssistantActuator`):** Applies preset transitions idempotently via Home Assistant service calls.
-- **Dry-run mode (`SimulatedActuator`):** Records intended actions and states in memory without calling Home Assistant services.
+- **Live actuation (`HomeAssistantActuator`):** Applies preset transitions idempotently via Home Assistant service calls.
 
 See [variable-device-group.md](./variable-device-group.md) for transition order and error-handling rules.
 

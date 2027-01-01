@@ -18,13 +18,13 @@
 
 - Registered as `customElements.define("hems-panel", HemsPanel)`.
 - Loads config via `hems/get_config` on connect/when `hass` is set (guarded by `_started`).
-- Subscribes to `hems_status_updated` via `hass.connection.subscribeEvents`. Updates matching entry fields (`enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `dry_run_mode`, `device_states`, `sensor_warnings`, `available = true`, `last_updated`). Calls `_render()` only when `entry.entry_id === this._selectedEntryId` and `_activeTab === "priorities"` (skipping re-render on `"devices"` so in-progress DOM edits are preserved; live state is still cached in memory on `this._entries`).
+- Subscribes to `hems_status_updated` via `hass.connection.subscribeEvents`. Updates matching entry fields (`enabled_profile_ids`, `enabled_device_power_kw`, `enabled`, `device_states`, `sensor_warnings`, `available = true`, `last_updated`). Calls `_render()` only when `entry.entry_id === this._selectedEntryId` and `_activeTab === "priorities"` (skipping re-render on `"devices"` so in-progress DOM edits are preserved; live state is still cached in memory on `this._entries`).
 - Active tab persisted in `window.sessionStorage["hems_active_tab"]`; defaults to `"devices"` if unset. Switching entry resets `_activeTab` to `"priorities"`.
 - Stops day simulation playback when leaving the `"dry-run"` tab, switching entries, or disconnecting.
 - Full Shadow DOM re-render (`root.innerHTML = ...`) on `_render()` — state is kept on `panel` instance properties (`_settingsDraft`, `_expandedGroups`, `_expandedPresets`, `_openOverrideId`, `_overrideDurations`, `_dryRunInputs`, `_daySimulationResult`, etc.).
 - `_statusCard()` (shown on Priorities & Devices tabs): checkbox `#main-automation-switch` toggles `settings.enabled` immediately via `hems/save_settings` (which reloads the entry) + formatted `last_updated` timestamp.
 - Top toolbar: contains `#entry-selector` only (hidden when `< 2` entries). There are no **Refresh status** or **Add profile** buttons; live status updates arrive automatically via the `hems_status_updated` event whenever a tracked source sensor changes (or on the coordinator fallback interval).
-- Notices: error banner when `enabled === false`, success banner when `dry_run_mode === true`, and error banner when `sensor_warnings.length > 0` (unavailable or invalid required source sensors).
+- Notices: error banner when `enabled === false` and error banner when `sensor_warnings.length > 0` (unavailable or invalid required source sensors).
 
 ## 3. Priorities Tab (`priorities_tab.js`)
 
@@ -62,8 +62,8 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 
 - Form preserves in-progress edits across re-renders in `panel._settingsDraft`.
 - Sections / fields:
-  - Top-level: `dry_run_mode` checkbox (`sensor_unavailable_timeout_seconds` is edited in `advanced_settings_tab.js`).
-  - **Location and panel tilt:** `latitude` (`-90..90`, optional), `longitude` (`-180..180`, optional), `panel_tilt_degrees` (`0..90`), `solar_peak_power_kw` (optional). Pre-fills `effective_coordinates` when blank; only sends non-`null` coordinates if edited or already explicitly set.
+  - `sensor_unavailable_timeout_seconds` is edited in `advanced_settings_tab.js`.
+  - **Location and panel tilt:** `panel_tilt_degrees` (`0..90`). Coordinates are resolved automatically from Home Assistant (no latitude/longitude inputs in settings).
   - **Debit control strategy** (moved to `advanced_settings_tab.js`): `<select>` for `weighted` / `pid`. Dynamically hides and un-requires inputs belonging to the inactive strategy.
     - `weighted`: `debit_mean_weight`.
     - `pid`: `pid_kp`, `pid_ki`, `pid_kd`, `pid_prediction_horizon_minutes`, `pid_integral_limit_kw`, `pid_max_decrease_kw_per_minute`, `pid_max_increase_kw_per_minute`, `pid_deficit_persistence_minutes`.
@@ -88,5 +88,5 @@ For the underlying group/preset/action schema, validation, and rename semantics,
 
 - **UI defaults & divergences:** See [variable-device-group-ai.md](./variable-device-group-ai.md#6-ui-defaults--known-divergences) for new-device/`Add preset` defaults and unguarded `presets[0]` UI controls.
 - **Preserve dry-run signature (`panel.js`):** `_load({ preserveDryRun: true })` compares `{ devices, settings }` without `variable_groups`, though `simulator_tab.js` re-checks on render.
-- **Live status on `devices` vs. `priorities`:** `hems_status_updated` does not re-render the **Devices** tab, so its status card timestamp and live banners (`enabled`, `dry_run_mode`, `sensor_warnings`) refresh only on the next save, tab switch, or reload. The **Priorities** tab still performs a full `_render()` on live ticks, which can reset focus inside its open override submenu.
+- **Live status on `devices` vs. `priorities`:** `hems_status_updated` does not re-render the **Devices** tab, so its status card timestamp and live banners (`enabled`, `sensor_warnings`) refresh only on the next save, tab switch, or reload. The **Priorities** tab still performs a full `_render()` on live ticks, which can reset focus inside its open override submenu.
 - **Session state:** `hems_active_tab` is stored in `sessionStorage`; `_expandedGroups` and `_expandedPresets` live only in memory on the element instance.
