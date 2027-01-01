@@ -172,15 +172,7 @@ function buildPresetLabel(profile, rowWarnings, activeOverrides, enabledIds) {
   return label;
 }
 
-function buildTimelineBarContent(
-  bar,
-  profile,
-  history,
-  rowWarnings,
-  activeOverrides,
-  enabledIds,
-  t,
-) {
+function buildTimelineBarContent(bar, profile, history, t) {
   bar.replaceChildren();
   const winStart = history.window_start;
   const winEnd = history.window_end;
@@ -213,11 +205,41 @@ function buildTimelineBarContent(
     totalActiveSec += appendSegment(interval.start, end, "timeline-interval-on");
   }
 
-  bar.append(buildPresetLabel(profile, rowWarnings, activeOverrides, enabledIds));
   bar.title = t("priorities.active_tooltip", {
     duration: formatDurationSeconds(totalActiveSec, t),
   });
   return totalActiveSec;
+}
+
+function updateTimelineRow(
+  rowContent,
+  profile,
+  history,
+  rowWarnings,
+  activeOverrides,
+  enabledIds,
+  t,
+) {
+  const nextLabel = buildPresetLabel(
+    profile,
+    rowWarnings,
+    activeOverrides,
+    enabledIds,
+  );
+  const existingLabel = rowContent.querySelector(".timeline-label");
+  if (existingLabel) {
+    existingLabel.replaceWith(nextLabel);
+  } else {
+    rowContent.prepend(nextLabel);
+  }
+
+  let bar = rowContent.querySelector(".timeline-bar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "timeline-bar";
+    rowContent.append(bar);
+  }
+  buildTimelineBarContent(bar, profile, history, t);
 }
 
 function renderTimeAxis(axisEl, windowStart, windowEnd, t) {
@@ -763,12 +785,12 @@ export function updatePrioritiesLive(panel) {
     (panel._entry.devices || []).map((p) => [p.profile_id, p]),
   );
 
-  root.querySelectorAll(".timeline-bar[data-profile-id]").forEach((bar) => {
-    const pid = bar.dataset.profileId;
+  root.querySelectorAll(".timeline-row-content[data-profile-id]").forEach((rowContent) => {
+    const pid = rowContent.dataset.profileId;
     const profile = profilesById.get(pid);
     if (!profile) return;
-    buildTimelineBarContent(
-      bar,
+    updateTimelineRow(
+      rowContent,
       profile,
       history,
       getRowWarnings(panel._entry, profile),
@@ -877,11 +899,11 @@ export function renderPriorities(panel, content) {
 
     const timelineCell = document.createElement("td");
     timelineCell.className = "col-timeline";
-    const bar = document.createElement("div");
-    bar.className = "timeline-bar";
-    bar.dataset.profileId = profile.profile_id;
-    buildTimelineBarContent(
-      bar,
+    const rowContent = document.createElement("div");
+    rowContent.className = "timeline-row-content";
+    rowContent.dataset.profileId = profile.profile_id;
+    updateTimelineRow(
+      rowContent,
       profile,
       history,
       getRowWarnings(panel._entry, profile),
@@ -889,7 +911,7 @@ export function renderPriorities(panel, content) {
       enabledIds,
       t,
     );
-    timelineCell.append(bar);
+    timelineCell.append(rowContent);
     row.append(timelineCell);
 
     const actionsCell = document.createElement("td");

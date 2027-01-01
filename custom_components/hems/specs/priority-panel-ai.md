@@ -210,22 +210,22 @@ Include `instant_values` (same shape as above) and `timestamp` (UTC epoch int) i
 Remove the `Priority` number column. Table has **2 columns**:
 
 1. **Preset / 24h Activity** (flexes to fill remaining width):
-   - Renders as a full-width horizontal timeline bar container (`position: relative; height: 28px; border-radius: 4px; overflow: hidden; background: var(--timeline-gap-bg, rgba(128,128,128,0.18));`).
-   - Layer 1 (coverage): rectangles for each `[start, end, status]` in `coverage`, positioned as:
-     - `left = ((clampedStart - windowStart) / 86400) * 100%`
-     - `width = ((clampedEnd - clampedStart) / 86400) * 100%`
-     - `status === "ok"` (healthy inactive): light grey (`var(--hems-timeline-off, rgba(168,168,168,0.62))`).
-     - `status === "unhealthy"` (missing required sensors): dark grey (`var(--hems-timeline-unhealthy, rgba(96,96,96,0.78))`).
-     - Areas outside `coverage` (offline / automation disabled / before first sample) remain darker/transparent (no-data gap).
-   - Layer 2 (enabled intervals): yellow/amber (`var(--hems-timeline-on, #f5b400)`) rectangles for each `[start, end]` in `intervals[profile_id]`.
-   - Layer 3 (preset name overlay): positioned left inside the bar (`position: relative; z-index: 2; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, 0.58); font-size: 0.88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% - 12px);`).
-     - Default text color: `#f1f1f1` (readable on dark pill).
-     - Currently enabled (auto OR active override ON): `#66d17a` (green).
-     - Temporarily disabled (active override OFF): `#ff6b6b` (red).
-     - Preserve inline `⚠️` warning badge + tooltip inside the label overlay if `rowWarnings.length > 0`.
+   - Uses a compact vertical stack (`.timeline-row-content`: `display: flex; flex-direction: column; gap: 3px; min-width: 0;`) inside the cell so the preset label sits directly on top of the narrow timeline bar without overlaying it:
+     - **Preset label row** (`.timeline-label`): status dot (`7px × 7px`), preset name (`font-size: .8rem; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`), and optional inline `⚠️` warning badge + tooltip when `rowWarnings.length > 0`.
+       - Default text color: `var(--primary-text-color)`.
+       - Currently enabled (auto OR active override ON): `var(--success-color, #2e7d32)` (green).
+       - Temporarily disabled (active override OFF): `var(--error-color, #b3261e)` (red).
+     - **Narrow horizontal timeline bar** (`.timeline-bar`: `position: relative; height: 8px; border-radius: 3px; overflow: hidden; background: var(--timeline-gap-bg, rgba(128, 128, 128, 0.18));`):
+       - Layer 1 (coverage): rectangles for each `[start, end, status]` in `coverage`, positioned as:
+         - `left = ((clampedStart - windowStart) / 86400) * 100%`
+         - `width = ((clampedEnd - clampedStart) / 86400) * 100%`
+         - `status === "ok"` (healthy inactive): light grey (`var(--hems-timeline-off, rgba(168,168,168,0.62))`).
+         - `status === "unhealthy"` (missing required sensors): dark grey (`var(--hems-timeline-unhealthy, rgba(96,96,96,0.78))`).
+         - Areas outside `coverage` (offline / automation disabled / before first sample) remain darker/transparent (no-data gap).
+       - Layer 2 (enabled intervals): yellow/amber (`var(--hems-timeline-on, #f5b400)`) rectangles for each `[start, end]` in `intervals[profile_id]`.
    - Optional thin tooltip (`title`) on the bar summarizing total enabled duration in the last 24h (e.g. `Active: 3h 25m in last 24h`).
    - Shared **time axis** row below the table body aligned strictly with the timeline column (labels every 4 hours plus `now` on the right edge, e.g. `-24h` timestamp → `HH:MM` ticks → `now`, rendered in local browser time).
-   - Keep `<tr>` padding tight (`padding: 4px 6px;`) so the table is compact.
+   - Keep `<tr>` padding tight (`padding: 4px 8px;`) so total row height stays minimal.
 2. **Actions** (`white-space: nowrap; width: 1%;`):
    - Three compact icon-only buttons (`28px × 28px`, `padding: 0`, `display: inline-flex; align-items: center; justify-content: center;`) with inline SVG icons (`16×16`) and explicit `aria-label` + `title`:
      - **Gear icon** (`Edit` / override toggle; `.active` highlight when submenu open).
