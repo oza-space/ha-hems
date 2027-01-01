@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -557,8 +558,8 @@ async def websocket_set_device_override(
     }
 )
 @websocket_api.require_admin
-@callback
-def websocket_simulate_day(
+@websocket_api.async_response
+async def websocket_simulate_day(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Replay a selected weather day without controlling live devices."""
@@ -577,25 +578,32 @@ def websocket_simulate_day(
 
     try:
         profiles = list(coordinator.profiles)
+        variable_groups = list(coordinator.variable_groups)
+        algorithm_config = dict(coordinator.settings["algorithm"])
+        panel_tilt_degrees = coordinator.settings["panel_tilt_degrees"]
+        time_zone = dt_util.get_default_time_zone()
         simulation_day = parse_simulation_datetime(
-            msg["test_date"], 12, dt_util.get_default_time_zone()
+            msg["test_date"], 12, time_zone
         ).date()
         if msg["weather_profile"] not in WEATHER_PROFILES:
             raise ValueError(
                 f"Weather profile must be one of: {', '.join(WEATHER_PROFILES)}."
             )
-        simulation = simulate_day(
-            profiles,
-            coordinator.settings["algorithm"],
-            variable_groups=coordinator.variable_groups,
-            latitude=coordinator.latitude,
-            longitude=coordinator.longitude,
-            panel_tilt_degrees=coordinator.settings["panel_tilt_degrees"],
-            battery_soc_percent=msg["battery_soc_percent"],
-            extra_load_kw=msg["extra_load_kw"],
-            test_date=simulation_day,
-            time_zone=dt_util.get_default_time_zone(),
-            weather_profile=msg["weather_profile"],
+        simulation = await hass.async_add_executor_job(
+            partial(
+                simulate_day,
+                profiles,
+                algorithm_config,
+                variable_groups=variable_groups,
+                latitude=coordinator.latitude,
+                longitude=coordinator.longitude,
+                panel_tilt_degrees=panel_tilt_degrees,
+                battery_soc_percent=msg["battery_soc_percent"],
+                extra_load_kw=msg["extra_load_kw"],
+                test_date=simulation_day,
+                time_zone=time_zone,
+                weather_profile=msg["weather_profile"],
+            )
         )
     except (DeviceConfigurationError, ValueError, OverflowError) as err:
         connection.send_error(msg["id"], "invalid_simulation", str(err))
