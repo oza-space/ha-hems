@@ -58,6 +58,14 @@ WS_SIMULATE_DAY = f"{DOMAIN}/simulate_day"
 WS_SUBSCRIBE_STATUS = f"{DOMAIN}/subscribe_status"
 
 
+def _compute_panel_asset_hash(www_dir: Path) -> str:
+    """Compute a short content hash across all frontend JavaScript assets."""
+    hasher = sha256()
+    for js_file in sorted(www_dir.rglob("*.js")):
+        hasher.update(js_file.read_bytes())
+    return hasher.hexdigest()[:12]
+
+
 async def async_register_panel(hass: HomeAssistant) -> None:
     """Register static resources, authenticated commands, and the sidebar panel."""
     domain_data = hass.data.setdefault(DOMAIN, {"coordinators": {}})
@@ -67,10 +75,9 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         not domain_data.get("static_registered")
         or not domain_data.get("panel_registered")
     ):
-        hasher = sha256()
-        for js_file in sorted(www_dir.rglob("*.js")):
-            hasher.update(await hass.async_add_executor_job(js_file.read_bytes))
-        panel_asset_hash = hasher.hexdigest()[:12]
+        panel_asset_hash = await hass.async_add_executor_job(
+            _compute_panel_asset_hash, www_dir
+        )
         domain_data["panel_asset_hash"] = panel_asset_hash
 
     versioned_static_url = f"{PANEL_STATIC_URL}/{panel_asset_hash}"

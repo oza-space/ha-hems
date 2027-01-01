@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime
 from functools import partial
+from hashlib import sha256
 import inspect
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -220,11 +222,20 @@ class FakeConfigEntries:
         return types.SimpleNamespace(title="HEMS")
 
 
+class FakeHttp:
+    def __init__(self) -> None:
+        self.static_paths: list[object] = []
+
+    async def async_register_static_paths(self, paths) -> None:
+        self.static_paths.extend(paths)
+
+
 class FakeHass:
     def __init__(self, coordinator: FakeCoordinator | None) -> None:
         coordinators = {"entry-1": coordinator} if coordinator is not None else {}
         self.data = {DOMAIN: {"coordinators": coordinators}}
         self.config_entries = FakeConfigEntries()
+        self.http = FakeHttp()
         self.executor_calls: list[tuple[object, tuple[object, ...]]] = []
 
     def path(self, filename: str) -> str:
@@ -345,6 +356,36 @@ class TestWebsocketGetConfigCoordinates(unittest.TestCase):
             entry_payload["effective_coordinates"],
             {"latitude": 47.37, "longitude": 8.54},
         )
+
+
+class TestPanelAssetHashing(unittest.TestCase):
+    def test_compute_panel_asset_hash_hashes_sorted_js_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "sub").mkdir()
+            (root / "b.js").write_bytes(b"console.log('b');")
+            (root / "sub" / "a.js").write_bytes(b"console.log('a');")
+            (root / "ignored.css").write_bytes(b"body {}")
+
+            expected = sha256(b"console.log('b');console.log('a');").hexdigest()[:12]
+            self.assertEqual(panel._compute_panel_asset_hash(root), expected)
+
+    def test_async_register_panel_runs_hash_once_in_executor_and_caches(self) -> None:
+        hass = FakeHass(FakeCoordinator())
+        expected_www = Path(panel.__file__).parent / "www"
+
+        with patch.object(panel, "_compute_panel_asset_hash", return_value="abc123def456") as mock_hash:
+            asyncio.run(panel.async_register_panel(hass))
+            asyncio.run(panel.async_register_panel(hass))
+
+        self.assertEqual(
+            hass.executor_calls,
+            [(mock_hash, (expected_www,))],
+        )
+        self.assertEqual(hass.data[DOMAIN]["panel_asset_hash"], "abc123def456")
+        self.assertTrue(hass.data[DOMAIN]["static_registered"])
+        self.assertTrue(hass.data[DOMAIN]["commands_registered"])
+        self.assertTrue(hass.data[DOMAIN]["panel_registered"])
 
 
 if __name__ == "__main__":
