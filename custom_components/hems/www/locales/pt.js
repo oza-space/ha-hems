@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Não foi possível definir a substituição manual do dispositivo.",
   "panel.override_on_success": "{group} ligado e excluído da automatização durante {duration}.",
   "panel.override_off_success": "{group} desligado e excluído da automatização durante {duration}.",
+  "panel.override_on_permanent_success": "{group} ligado e excluído permanentemente da automatização.",
+  "panel.override_off_permanent_success": "{group} desligado e excluído permanentemente da automatização.",
   "panel.default_coordinates_warning": "As coordenadas do Home Assistant não estão definidas; estão a ser usadas coordenadas predefinidas ({latitude}, {longitude}) com base no fuso horário.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Ações",
   "common.min_short": "{count} min",
   "common.hour_short": "{count}h",
+  "common.infinite": "Infinito",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Die Geräte-Übersteuerung konnte nicht gesetzt werden.",
   "panel.override_on_success": "{group} wurde eingeschaltet und für {duration} von der Automatisierung ausgenommen.",
   "panel.override_off_success": "{group} wurde ausgeschaltet und für {duration} von der Automatisierung ausgenommen.",
+  "panel.override_on_permanent_success": "{group} wurde eingeschaltet und dauerhaft von der Automatisierung ausgenommen.",
+  "panel.override_off_permanent_success": "{group} wurde ausgeschaltet und dauerhaft von der Automatisierung ausgenommen.",
   "panel.default_coordinates_warning": "Home-Assistant-Koordinaten sind nicht festgelegt; es werden Standardkoordinaten ({latitude}, {longitude}) basierend auf Ihrer Zeitzone verwendet.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Aktionen",
   "common.min_short": "{count} Min.",
   "common.hour_short": "{count} Std.",
+  "common.infinite": "Unbegrenzt",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

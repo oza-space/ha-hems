@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Kan de apparaat-override niet instellen.",
   "panel.override_on_success": "{group} ingeschakeld en uitgesloten van automatisering voor {duration}.",
   "panel.override_off_success": "{group} uitgeschakeld en uitgesloten van automatisering voor {duration}.",
+  "panel.override_on_permanent_success": "{group} ingeschakeld en permanent uitgesloten van automatisering.",
+  "panel.override_off_permanent_success": "{group} uitgeschakeld en permanent uitgesloten van automatisering.",
   "panel.default_coordinates_warning": "Home Assistant-coördinaten zijn niet ingesteld; standaardcoördinaten ({latitude}, {longitude}) op basis van je tijdzone worden gebruikt.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Acties",
   "common.min_short": "{count} min",
   "common.hour_short": "{count}u",
+  "common.infinite": "Oneindig",
   "common.duration_hm": "{h}u {m}m",
   "common.duration_m": "{m}m",
 

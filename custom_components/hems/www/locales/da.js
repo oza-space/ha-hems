@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Kunne ikke angive enhedstilsidesættelse.",
   "panel.override_on_success": "{group} tændt og undtaget fra automatisering i {duration}.",
   "panel.override_off_success": "{group} slukket og undtaget fra automatisering i {duration}.",
+  "panel.override_on_permanent_success": "{group} tændt og permanent undtaget fra automatisering.",
+  "panel.override_off_permanent_success": "{group} slukket og permanent undtaget fra automatisering.",
   "panel.default_coordinates_warning": "Home Assistant-koordinater er ikke angivet; standardkoordinater ({latitude}, {longitude}) baseret på din tidszone bruges.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Handlinger",
   "common.min_short": "{count} min.",
   "common.hour_short": "{count} t",
+  "common.infinite": "Uendelig",
   "common.duration_hm": "{h}t {m}m",
   "common.duration_m": "{m}m",
 

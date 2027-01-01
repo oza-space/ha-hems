@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Nie udało się ustawić nadpisania urządzenia.",
   "panel.override_on_success": "{group} włączone i wykluczone z automatyzacji na {duration}.",
   "panel.override_off_success": "{group} wyłączone i wykluczone z automatyzacji na {duration}.",
+  "panel.override_on_permanent_success": "{group} włączone i trwale wykluczone z automatyzacji.",
+  "panel.override_off_permanent_success": "{group} wyłączone i trwale wykluczone z automatyzacji.",
   "panel.default_coordinates_warning": "Współrzędne Home Assistant nie są ustawione; używane są domyślne współrzędne ({latitude}, {longitude}) na podstawie strefy czasowej.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Akcje",
   "common.min_short": "{count} min",
   "common.hour_short": "{count} godz.",
+  "common.infinite": "Bezterminowo",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

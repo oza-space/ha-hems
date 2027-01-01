@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from engine import AlgorithmConfig, DeviceProfile, HemsEngine, StateInput
+from engine import AlgorithmConfig, DeviceOverride, DeviceProfile, HemsEngine, StateInput
 
 
 class AllocationTests(unittest.TestCase):
@@ -193,6 +193,25 @@ class AllocationTests(unittest.TestCase):
         )
         self.assertTrue(result.battery_set_for_charging)
         self.assertEqual(result.enabled_profile_ids, ())
+
+    def test_permanent_override_stays_active_without_expiry(self) -> None:
+        engine = HemsEngine(
+            [
+                DeviceProfile("boiler", "boiler", 2.0),
+                DeviceProfile("pump", "pump", 1.0),
+            ],
+            overrides=[
+                DeviceOverride(
+                    device_group_id="boiler",
+                    enabled=False,
+                    profile_id=None,
+                    expires_at=None,
+                )
+            ],
+            config=AlgorithmConfig(cutOffTimeBeforeSunset=0),
+        )
+        result = engine.calculate(self.make_input(5.0, ()))
+        self.assertEqual(result.enabled_profile_ids, ("pump",))
 
 
 if __name__ == "__main__":

@@ -52,12 +52,12 @@ class DeviceProfile(TypedDict):
 
 
 class DeviceOverride(TypedDict):
-    """A time-limited manual override for a device group."""
+    """A manual override for a device group (expires_at=None means permanent)."""
 
     device_group_id: str
     enabled: bool
     profile_id: str | None
-    expires_at: str
+    expires_at: str | None
 
 
 class DeviceConfigurationError(ValueError):
@@ -162,38 +162,43 @@ def filter_valid_device_overrides(
             continue
         if not enabled:
             profile_id = None
-        if not isinstance(expires_at, str):
-            warnings.append(
-                {
-                    "scope": "override",
-                    "group_id": group_id,
-                    "code": "invalid_override_expiry",
-                    "message": f"Device group {group_id} override needs an expiry time.",
-                }
-            )
-            continue
-        try:
-            expiry = datetime.fromisoformat(expires_at)
-        except ValueError:
-            warnings.append(
-                {
-                    "scope": "override",
-                    "group_id": group_id,
-                    "code": "invalid_override_expiry",
-                    "message": f"Device group {group_id} override has an invalid expiry time.",
-                }
-            )
-            continue
-        if expiry.tzinfo is None:
-            warnings.append(
-                {
-                    "scope": "override",
-                    "group_id": group_id,
-                    "code": "invalid_override_expiry",
-                    "message": f"Device group {group_id} override expiry must include a timezone.",
-                }
-            )
-            continue
+        normalized_expiry: str | None
+        if expires_at is None:
+            normalized_expiry = None
+        else:
+            if not isinstance(expires_at, str):
+                warnings.append(
+                    {
+                        "scope": "override",
+                        "group_id": group_id,
+                        "code": "invalid_override_expiry",
+                        "message": f"Device group {group_id} override needs an expiry time.",
+                    }
+                )
+                continue
+            try:
+                expiry = datetime.fromisoformat(expires_at)
+            except ValueError:
+                warnings.append(
+                    {
+                        "scope": "override",
+                        "group_id": group_id,
+                        "code": "invalid_override_expiry",
+                        "message": f"Device group {group_id} override has an invalid expiry time.",
+                    }
+                )
+                continue
+            if expiry.tzinfo is None:
+                warnings.append(
+                    {
+                        "scope": "override",
+                        "group_id": group_id,
+                        "code": "invalid_override_expiry",
+                        "message": f"Device group {group_id} override expiry must include a timezone.",
+                    }
+                )
+                continue
+            normalized_expiry = expiry.astimezone(UTC).isoformat()
 
         seen_groups.add(group_id)
         overrides.append(
@@ -201,7 +206,7 @@ def filter_valid_device_overrides(
                 "device_group_id": group_id,
                 "enabled": enabled,
                 "profile_id": profile_id,
-                "expires_at": expiry.astimezone(UTC).isoformat(),
+                "expires_at": normalized_expiry,
             }
         )
 
@@ -225,24 +230,30 @@ def set_device_override(
         raise DeviceConfigurationError(f"Profile {profile_id} is not configured.")
     if not isinstance(enabled, bool):
         raise DeviceConfigurationError("Override must be enabled or disabled.")
-    if isinstance(duration_hours, bool) or not isinstance(
-        duration_hours, (int, float)
-    ):
-        raise DeviceConfigurationError("Duration must be a number greater than zero.")
-    try:
-        duration = float(duration_hours)
-    except OverflowError as err:
-        raise DeviceConfigurationError("Duration is too large.") from err
-    if not math.isfinite(duration) or duration <= 0:
-        raise DeviceConfigurationError("Duration must be a number greater than zero.")
+    if duration_hours is None:
+        expires_at_str: str | None = None
+        current_time = now or datetime.now(UTC)
+        if current_time.tzinfo is None:
+            raise DeviceConfigurationError("Current time must include a timezone.")
+    else:
+        if isinstance(duration_hours, bool) or not isinstance(
+            duration_hours, (int, float)
+        ):
+            raise DeviceConfigurationError("Duration must be a number greater than zero.")
+        try:
+            duration = float(duration_hours)
+        except OverflowError as err:
+            raise DeviceConfigurationError("Duration is too large.") from err
+        if not math.isfinite(duration) or duration <= 0:
+            raise DeviceConfigurationError("Duration must be a number greater than zero.")
 
-    current_time = now or datetime.now(UTC)
-    if current_time.tzinfo is None:
-        raise DeviceConfigurationError("Current time must include a timezone.")
-    try:
-        expires_at = current_time + timedelta(hours=duration)
-    except OverflowError as err:
-        raise DeviceConfigurationError("Duration is too large.") from err
+        current_time = now or datetime.now(UTC)
+        if current_time.tzinfo is None:
+            raise DeviceConfigurationError("Current time must include a timezone.")
+        try:
+            expires_at_str = (current_time + timedelta(hours=duration)).isoformat()
+        except OverflowError as err:
+            raise DeviceConfigurationError("Duration is too large.") from err
 
     valid_overrides, _warnings = filter_valid_device_overrides(
         list(overrides), profiles
@@ -252,14 +263,17 @@ def set_device_override(
         override
         for override in valid_overrides
         if override["device_group_id"] != group_id
-        and datetime.fromisoformat(override["expires_at"]) > current_time
+        and (
+            override["expires_at"] is None
+            or datetime.fromisoformat(override["expires_at"]) > current_time
+        )
     ]
     updated.append(
         {
             "device_group_id": group_id,
             "enabled": enabled,
             "profile_id": profile_id if enabled else None,
-            "expires_at": expires_at.isoformat(),
+            "expires_at": expires_at_str,
         }
     )
     return updated

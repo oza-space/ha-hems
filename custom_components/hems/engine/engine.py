@@ -58,7 +58,7 @@ class HemsEngine:
         active_overrides = [
             override
             for override in self.overrides
-            if override.expires_at > input_data.now
+            if override.expires_at is None or override.expires_at > input_data.now
         ]
         if not active_overrides:
             result = self._calculate_automatically(input_data)

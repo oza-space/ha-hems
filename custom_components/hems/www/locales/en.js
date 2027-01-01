@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Could not set the device override.",
   "panel.override_on_success": "{group} turned On and excluded from automation for {duration}.",
   "panel.override_off_success": "{group} turned Off and excluded from automation for {duration}.",
+  "panel.override_on_permanent_success": "{group} turned On and permanently excluded from automation.",
+  "panel.override_off_permanent_success": "{group} turned Off and permanently excluded from automation.",
   "panel.default_coordinates_warning": "Home Assistant coordinates are not set; default coordinates ({latitude}, {longitude}) based on your time zone are used.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Actions",
   "common.min_short": "{count} min",
   "common.hour_short": "{count}h",
+  "common.infinite": "Infinite",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

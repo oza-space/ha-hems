@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "기기 수동 재정의를 설정할 수 없습니다.",
   "panel.override_on_success": "{group}을(를) 켜고 {duration} 동안 자동화에서 제외했습니다.",
   "panel.override_off_success": "{group}을(를) 끄고 {duration} 동안 자동화에서 제외했습니다.",
+  "panel.override_on_permanent_success": "{group}을(를) 켜고 자동화에서 무기한 제외했습니다.",
+  "panel.override_off_permanent_success": "{group}을(를) 끄고 자동화에서 무기한 제외했습니다.",
   "panel.default_coordinates_warning": "Home Assistant 좌표가 설정되어 있지 않아 시간대 기반 기본 좌표({latitude}, {longitude})를 사용합니다.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "동작",
   "common.min_short": "{count}분",
   "common.hour_short": "{count}시간",
+  "common.infinite": "무기한",
   "common.duration_hm": "{h}시간 {m}분",
   "common.duration_m": "{m}분",
 

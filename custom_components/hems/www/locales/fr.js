@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Impossible de définir la dérogation de l’appareil.",
   "panel.override_on_success": "{group} activé et exclu de l’automatisation pendant {duration}.",
   "panel.override_off_success": "{group} désactivé et exclu de l’automatisation pendant {duration}.",
+  "panel.override_on_permanent_success": "{group} activé et exclu de l’automatisation en permanence.",
+  "panel.override_off_permanent_success": "{group} désactivé et exclu de l’automatisation en permanence.",
   "panel.default_coordinates_warning": "Les coordonnées de Home Assistant ne sont pas définies ; des coordonnées par défaut ({latitude}, {longitude}) basées sur votre fuseau horaire sont utilisées.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Actions",
   "common.min_short": "{count} min",
   "common.hour_short": "{count}h",
+  "common.infinite": "Infini",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

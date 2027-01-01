@@ -78,6 +78,9 @@ function computeActiveOverrides(panel) {
   const now = Date.now();
   let nextExpiryMs = Infinity;
   const activeOverrides = (panel._entry.device_overrides || []).filter((item) => {
+    if (item.expires_at == null) {
+      return true;
+    }
     const expiresMs = new Date(item.expires_at).getTime();
     if (expiresMs > now) {
       if (expiresMs < nextExpiryMs) {
@@ -951,6 +954,7 @@ export function renderPriorities(panel, content) {
       for (let h = 1; h <= 24; h += 1) {
         options.push({ value: String(h * 60), label: t("common.hour_short", { count: h }) });
       }
+      options.push({ value: "infinite", label: t("common.infinite") });
       for (const optDef of options) {
         const opt = document.createElement("option");
         opt.value = optDef.value;
@@ -969,7 +973,7 @@ export function renderPriorities(panel, content) {
         const val = durationSelect.value;
         panel._overrideDurations[profile.profile_id] = val;
         panel._openOverrideId = null;
-        const hours = Number(val) / 60;
+        const hours = val === "infinite" ? null : Number(val) / 60;
         panel._setDeviceOverride(profile, enable, hours);
       };
 

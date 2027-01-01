@@ -497,14 +497,14 @@ async def websocket_save_settings(
         probatio.Required("entry_id"): str,
         probatio.Required("profile_id"): str,
         probatio.Required("enabled"): bool,
-        probatio.Required("hours"): probatio.Any(int, float),
+        probatio.Required("hours"): probatio.Any(None, int, float),
     }
 )
 @websocket_api.async_response
 async def websocket_set_device_override(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set a time-limited manual override for a device group and execute its action."""
+    """Set a manual override (timed or permanent when hours is None) and execute its action."""
     entry_id = msg.get("entry_id")
     profile_id = msg.get("profile_id")
     enabled = msg.get("enabled")
@@ -513,8 +513,10 @@ async def websocket_set_device_override(
         not isinstance(entry_id, str)
         or not isinstance(profile_id, str)
         or not isinstance(enabled, bool)
-        or isinstance(hours, bool)
-        or not isinstance(hours, (int, float))
+        or (
+            hours is not None
+            and (isinstance(hours, bool) or not isinstance(hours, (int, float)))
+        )
     ):
         connection.send_error(
             msg["id"],

@@ -616,17 +616,27 @@ class HemsPanel extends HTMLElement {
         hours,
       });
       this._loading = false;
-      const totalMinutes = Math.round(Number(hours) * 60);
-      const formattedDuration = `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, "0")}`;
-      this._message = enabled
-        ? this._t("panel.override_on_success", {
-            group: profile.device_group_id,
-            duration: formattedDuration,
-          })
-        : this._t("panel.override_off_success", {
-            group: profile.device_group_id,
-            duration: formattedDuration,
-          });
+      if (hours === null) {
+        this._message = enabled
+          ? this._t("panel.override_on_permanent_success", {
+              group: profile.device_group_id,
+            })
+          : this._t("panel.override_off_permanent_success", {
+              group: profile.device_group_id,
+            });
+      } else {
+        const totalMinutes = Math.round(Number(hours) * 60);
+        const formattedDuration = `${Math.floor(totalMinutes / 60)}:${String(totalMinutes % 60).padStart(2, "0")}`;
+        this._message = enabled
+          ? this._t("panel.override_on_success", {
+              group: profile.device_group_id,
+              duration: formattedDuration,
+            })
+          : this._t("panel.override_off_success", {
+              group: profile.device_group_id,
+              duration: formattedDuration,
+            });
+      }
       await this._load();
     } catch (error) {
       this._error = error.message || this._t("panel.override_error");

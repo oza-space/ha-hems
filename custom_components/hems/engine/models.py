@@ -112,12 +112,12 @@ class DeviceProfile:
 
 @dataclass(frozen=True, slots=True)
 class DeviceOverride:
-    """A temporary manual choice for a device group."""
+    """A manual choice for a device group, either timed or permanent (expires_at=None)."""
 
     device_group_id: str
     enabled: bool
     profile_id: str | None
-    expires_at: datetime
+    expires_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)

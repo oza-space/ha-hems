@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Не вдалося встановити ручне перевизначення пристрою.",
   "panel.override_on_success": "{group} увімкнено та виключено з автоматизації на {duration}.",
   "panel.override_off_success": "{group} вимкнено та виключено з автоматизації на {duration}.",
+  "panel.override_on_permanent_success": "{group} увімкнено та назавжди виключено з автоматизації.",
+  "panel.override_off_permanent_success": "{group} вимкнено та назавжди виключено з автоматизації.",
   "panel.default_coordinates_warning": "Координати Home Assistant не задані; використовуються координати за замовчуванням ({latitude}, {longitude}) на основі вашого часового поясу.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Дії",
   "common.min_short": "{count} хв",
   "common.hour_short": "{count} год",
+  "common.infinite": "Безстроково",
   "common.duration_hm": "{h} год {m} хв",
   "common.duration_m": "{m} хв",
 

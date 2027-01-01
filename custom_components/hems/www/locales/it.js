@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Impossibile impostare la forzatura del dispositivo.",
   "panel.override_on_success": "{group} acceso ed escluso dall’automazione per {duration}.",
   "panel.override_off_success": "{group} spento ed escluso dall’automazione per {duration}.",
+  "panel.override_on_permanent_success": "{group} acceso ed escluso permanentemente dall’automazione.",
+  "panel.override_off_permanent_success": "{group} spento ed escluso permanentemente dall’automazione.",
   "panel.default_coordinates_warning": "Le coordinate di Home Assistant non sono impostate; vengono usate le coordinate predefinite ({latitude}, {longitude}) in base al fuso orario.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Azioni",
   "common.min_short": "{count} min",
   "common.hour_short": "{count}h",
+  "common.infinite": "Infinito",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "Kunde inte ange åsidosättning för enheten.",
   "panel.override_on_success": "{group} slogs på och undantogs från automatisering i {duration}.",
   "panel.override_off_success": "{group} stängdes av och undantogs från automatisering i {duration}.",
+  "panel.override_on_permanent_success": "{group} slogs på och undantogs permanent från automatisering.",
+  "panel.override_off_permanent_success": "{group} stängdes av och undantogs permanent från automatisering.",
   "panel.default_coordinates_warning": "Home Assistants koordinater är inte inställda; standardkoordinater ({latitude}, {longitude}) baserade på din tidszon används.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Åtgärder",
   "common.min_short": "{count} min",
   "common.hour_short": "{count} tim",
+  "common.infinite": "Obegränsat",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

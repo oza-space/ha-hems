@@ -400,6 +400,30 @@ class TestDeviceOverrides(unittest.TestCase):
         self.assertIsNone(updated[0]["profile_id"])
         self.assertEqual(updated[0]["expires_at"], "2026-12-26T19:00:00+00:00")
 
+    def test_set_and_filter_permanent_device_override(self) -> None:
+        profiles = [
+            {"profile_id": "car_1", "device_group_id": "car", "preset_name": "1"},
+            {"profile_id": "boiler_on", "device_group_id": "boiler", "preset_name": "on"},
+        ]
+        now = datetime(2026, 12, 26, 18, 0, tzinfo=UTC)
+        permanent = set_device_override([], profiles, "boiler_on", False, None, now=now)
+        self.assertEqual(len(permanent), 1)
+        self.assertEqual(permanent[0]["device_group_id"], "boiler")
+        self.assertFalse(permanent[0]["enabled"])
+        self.assertIsNone(permanent[0]["profile_id"])
+        self.assertIsNone(permanent[0]["expires_at"])
+
+        # Setting a timed override on another group preserves permanent overrides
+        combined = set_device_override(permanent, profiles, "car_1", True, 1.0, now=now)
+        self.assertEqual(len(combined), 2)
+        self.assertIsNone(combined[0]["expires_at"])
+
+        # Loading/filtering accepts expires_at=None with no warnings
+        valid, warnings = filter_valid_device_overrides(combined, profiles)
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(valid), 2)
+        self.assertIsNone(valid[0]["expires_at"])
+
     def test_update_overrides_for_group_changes_renames_and_prunes(self) -> None:
         profiles = [
             {"profile_id": "ev_1", "device_group_id": "ev", "preset_name": "1"},

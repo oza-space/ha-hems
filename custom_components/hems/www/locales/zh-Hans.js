@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "无法设置设备覆盖。",
   "panel.override_on_success": "{group} 已开启，并在 {duration} 内排除于自动化之外。",
   "panel.override_off_success": "{group} 已关闭，并在 {duration} 内排除于自动化之外。",
+  "panel.override_on_permanent_success": "{group} 已开启，并永久排除于自动化之外。",
+  "panel.override_off_permanent_success": "{group} 已关闭，并永久排除于自动化之外。",
   "panel.default_coordinates_warning": "尚未设置 Home Assistant 坐标；正在使用基于您时区的默认坐标（{latitude}, {longitude}）。",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "操作",
   "common.min_short": "{count} 分钟",
   "common.hour_short": "{count} 小时",
+  "common.infinite": "永久",
   "common.duration_hm": "{h}小时 {m}分钟",
   "common.duration_m": "{m}分钟",
 

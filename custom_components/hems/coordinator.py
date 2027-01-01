@@ -76,7 +76,11 @@ def _to_domain_overrides(
             device_group_id=override["device_group_id"],
             enabled=override["enabled"],
             profile_id=override["profile_id"],
-            expires_at=datetime.fromisoformat(override["expires_at"]),
+            expires_at=(
+                datetime.fromisoformat(override["expires_at"])
+                if override["expires_at"] is not None
+                else None
+            ),
         )
         for override in overrides or []
     ]

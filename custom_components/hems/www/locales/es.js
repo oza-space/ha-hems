@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "No se pudo establecer la anulación del dispositivo.",
   "panel.override_on_success": "{group} encendido y excluido de la automatización durante {duration}.",
   "panel.override_off_success": "{group} apagado y excluido de la automatización durante {duration}.",
+  "panel.override_on_permanent_success": "{group} encendido y excluido permanentemente de la automatización.",
+  "panel.override_off_permanent_success": "{group} apagado y excluido permanentemente de la automatización.",
   "panel.default_coordinates_warning": "Las coordenadas de Home Assistant no están configuradas; se usan coordenadas predeterminadas ({latitude}, {longitude}) basadas en tu zona horaria.",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "Acciones",
   "common.min_short": "{count} min",
   "common.hour_short": "{count} h",
+  "common.infinite": "Indefinido",
   "common.duration_hm": "{h}h {m}m",
   "common.duration_m": "{m}m",
 

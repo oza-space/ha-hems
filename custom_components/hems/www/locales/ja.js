@@ -19,6 +19,8 @@ export default {
   "panel.override_error": "デバイスの手動オーバーライドを設定できませんでした。",
   "panel.override_on_success": "{group} をオンにし、{duration} の間自動化から除外しました。",
   "panel.override_off_success": "{group} をオフにし、{duration} の間自動化から除外しました。",
+  "panel.override_on_permanent_success": "{group} をオンにし、自動化から無期限に除外しました。",
+  "panel.override_off_permanent_success": "{group} をオフにし、自動化から無期限に除外しました。",
   "panel.default_coordinates_warning": "Home Assistant の座標が設定されていないため、タイムゾーンに基づくデフォルト座標（{latitude}, {longitude}）を使用しています。",
 
   // Common status & notices
@@ -40,6 +42,7 @@ export default {
   "common.actions": "操作",
   "common.min_short": "{count}分",
   "common.hour_short": "{count}時間",
+  "common.infinite": "無期限",
   "common.duration_hm": "{h}時間{m}分",
   "common.duration_m": "{m}分",
 
